@@ -1,4 +1,4 @@
-const CACHE = 'syd-entrees-v9';
+const CACHE = 'syd-entrees-v10';
 const ASSETS = [
   './',
   './index.html',

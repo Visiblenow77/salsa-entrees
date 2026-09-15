@@ -509,6 +509,26 @@
   .caisse-summary strong{ color: var(--good); }
 
 
+
+  /* ===== Graphique des entrées par heure ===== */
+  .hourly-sub{ color: var(--muted); font-size: 12.5px; margin: -4px 0 10px; }
+  .hourly-box{ position: relative; flex: 1 1 auto; min-height: 0; }
+  .hourly-box svg{ display:block; width:100%; height:auto; }
+  .hourly-empty{
+    color: var(--muted); font-size: 13px; text-align:center;
+    padding: 26px 10px; border: 1px dashed var(--border); border-radius: 14px;
+  }
+  .hr-tip{
+    position:absolute; pointer-events:none; opacity:0;
+    transform: translate(-50%, -115%);
+    background: #150b14; border: 1px solid var(--border);
+    border-radius: 10px; padding: 7px 10px;
+    font-size: 12px; color: var(--cream); white-space: nowrap;
+    transition: opacity .12s ease; z-index: 3;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45);
+  }
+  .hr-tip .t-d{ color: var(--muted); font-size: 11px; }
+
   /* ===== Tarif réduit ===== */
   .tarif-row{ display:flex; align-items:center; gap:10px; margin: 0 0 12px; flex-wrap:wrap; }
   .tarif-btn{
@@ -748,8 +768,9 @@
         <div class="entrylist" id="entryList"></div>
       </div>
       <div class="card grow">
-        <div class="block-title">Historique</div>
-        <div class="history-list" id="historyList"></div>
+        <div class="block-title">Entrées par heure</div>
+        <div class="hourly-sub" id="hourlySub"></div>
+        <div class="hourly-box" id="hourlyBox"></div>
       </div>
     </div>
   </div>
@@ -1051,11 +1072,12 @@ function renderEntryList(){
 
 function renderHistory(){
   const box = document.getElementById('historyList');
+  if(!box) return;                 // le bloc vit dans le panneau Stats, pas toujours monté
   if(history.length === 0){
     box.innerHTML = `<div class="empty-hint">Pas encore de soirée archivée.</div>`;
     return;
   }
-  const hide = !!currentSession.totalHidden;
+  const hide = false;          // le panneau Stats n'est pas exposé à la porte
   const rows = history.slice().reverse().map(h=>{
     const dateLabel = new Date(h.date).toLocaleDateString('fr-CH', {day:'2-digit', month:'2-digit', year:'numeric'});
     const hid = h.id || `${h.date}-${h.soiree}`;
@@ -1209,7 +1231,7 @@ function renderAll(){
   renderTarif();
   renderBreakdown();
   renderEntryList();
-  renderHistory();
+  renderHourly();
   renderFondPanel();
 }
 
@@ -1240,7 +1262,7 @@ document.getElementById('eyeBtn').addEventListener('click', ()=>{
   // l'historique suit le même interrupteur que le total du soir
   saveSession();
   renderBreakdown();
-  renderHistory();
+  renderHourly();
 });
 
 document.getElementById('soireesToggleBtn').addEventListener('click', ()=>{
@@ -1300,6 +1322,95 @@ document.getElementById('resetBtn').addEventListener('click', ()=>{
     showToast("Nouvelle soirée prête");
   });
 });
+
+/* ===== Graphique des entrées par heure (soirée en cours) ===== */
+const HR_COLOR = '#c98500';          // palette validée, une seule série
+
+function hrBuckets(){
+  const es = currentSession.entries;
+  if(!es.length) return [];
+  const hourOf = ts => { const d = new Date(ts); d.setMinutes(0,0,0); return d.getTime(); };
+  const first = hourOf(es[0].ts);
+  const last  = Math.max(hourOf(es[es.length-1].ts), hourOf(Date.now()));
+  const out = [];
+  for(let t = first; t <= last; t += 3600000){
+    out.push({ t, count: 0, amount: 0 });
+    if(out.length > 24) break;       // garde-fou si la date de la tablette part en vrille
+  }
+  es.forEach(e=>{
+    const b = out.find(x => x.t === hourOf(e.ts));
+    if(b){ b.count++; b.amount += e.amount; }
+  });
+  return out;
+}
+
+function renderHourly(){
+  const box = document.getElementById('hourlyBox');
+  const sub = document.getElementById('hourlySub');
+  if(!box) return;
+  const data = hrBuckets();
+
+  if(!data.length){
+    sub.textContent = '';
+    box.innerHTML = `<div class="hourly-empty">Le graphique se remplit au fil de la soirée, dès la première entrée.</div>`;
+    return;
+  }
+
+  const hide  = !!currentSession.totalHidden;
+  const peak  = data.reduce((a,b) => b.count > a.count ? b : a, data[0]);
+  const hLbl  = t => new Date(t).getHours() + 'h';
+  sub.textContent = `Heure la plus forte : ${hLbl(peak.t)} avec ${peak.count} entrée${peak.count>1?'s':''}`;
+
+  const W = 760, H = 260, PL = 14, PR = 14, PT = 30, PB = 30;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const max = Math.max(1, ...data.map(d => d.count));
+  const band = iw / data.length;
+  const bw = Math.min(24, Math.max(8, band - 14));   // <= 24px, le reste est de l'air
+
+  const bars = data.map((d,i)=>{
+    const cx = PL + band*i + band/2;
+    const h  = d.count ? Math.max(3, (d.count/max) * ih) : 0;
+    const y  = PT + ih - h;
+    const r  = Math.min(4, h/2);
+    const cap = d.count && (d.count === max || i === data.length-1 || d.count >= max*0.6);
+    return `
+      <g class="hr-bar" data-i="${i}" data-cx="${cx}" data-y="${y}">
+        ${ h ? `<path d="M${cx-bw/2} ${PT+ih} L${cx-bw/2} ${y+r} Q${cx-bw/2} ${y} ${cx-bw/2+r} ${y}
+                 L${cx+bw/2-r} ${y} Q${cx+bw/2} ${y} ${cx+bw/2} ${y+r} L${cx+bw/2} ${PT+ih} Z"
+                 fill="${HR_COLOR}"></path>` : '' }
+        ${ cap ? `<text x="${cx}" y="${y-8}" text-anchor="middle" fill="#C7AFBE" font-size="13" font-weight="700">${d.count}</text>` : '' }
+        <text x="${cx}" y="${PT+ih+20}" text-anchor="middle" fill="#C7AFBE" font-size="12">${hLbl(d.t)}</text>
+        <rect x="${cx-band/2}" y="${PT}" width="${band}" height="${ih}" fill="transparent"></rect>
+      </g>`;
+  }).join('');
+
+  box.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Entrées par heure ce soir">
+      <line x1="${PL}" y1="${PT+ih}" x2="${W-PR}" y2="${PT+ih}" stroke="#40293C" stroke-width="1"></line>
+      ${bars}
+    </svg>
+    <div class="hr-tip" id="hrTip"></div>`;
+
+  const tip = document.getElementById('hrTip');
+  const show = (g)=>{
+    const d = data[+g.dataset.i];
+    tip.innerHTML = `<b>${d.count} entrée${d.count>1?'s':''}</b>`
+      + (hide ? '' : ` · ${fmtCHF(d.amount)}`)
+      + `<div class="t-d">entre ${hLbl(d.t)} et ${new Date(d.t).getHours()+1}h</div>`;
+    const r = box.getBoundingClientRect();
+    const sv = box.querySelector('svg').getBoundingClientRect();
+    const sx = sv.width / W, sy = sv.height / H;
+    tip.style.left = (sv.left - r.left + (+g.dataset.cx) * sx) + 'px';
+    tip.style.top  = (sv.top  - r.top  + (+g.dataset.y)  * sy) + 'px';
+    tip.style.opacity = 1;
+  };
+  const hideTip = ()=> tip.style.opacity = 0;
+  box.querySelectorAll('.hr-bar').forEach(g=>{
+    g.addEventListener('mouseenter', ()=> show(g));
+    g.addEventListener('mouseleave', hideTip);
+    g.addEventListener('touchstart', ()=>{ show(g); setTimeout(hideTip, 2200); }, {passive:true});
+  });
+}
 
 /* ===== Statistiques ===== */
 const SV_COLORS = { cash:'#199e70', carte:'#c98500', twint:'#d55181', invite:'#9085e9' };
@@ -1532,10 +1643,18 @@ function renderStatsPanel(){
       ${svDetailTable(rows)}
     </div>
 
+    <div class="sv-section">
+      <h3 class="sv-h">Historique</h3>
+      <div class="sv-sub">Toutes les soirées archivées. La croix supprime définitivement une soirée.</div>
+      <div class="history-list sv-scroll" id="historyList"></div>
+    </div>
+
     <div class="sv-actions">
       <button class="btn-secondary" id="svExportBtn">⬇︎ Exporter en CSV</button>
     </div>`}
   `;
+
+  renderHistory();
 
   panel.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => {
     svRange = parseInt(b.dataset.range, 10); renderStatsPanel();
