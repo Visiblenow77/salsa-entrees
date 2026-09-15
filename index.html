@@ -769,7 +769,7 @@
         <div class="entrylist" id="entryList"></div>
       </div>
       <div class="card hourly-card">
-        <div class="block-title">Entrées par heure</div>
+        <div class="block-title">Entrées par quart d'heure</div>
         <div class="hourly-sub" id="hourlySub"></div>
         <div class="hourly-box" id="hourlyBox"></div>
       </div>
@@ -1324,22 +1324,29 @@ document.getElementById('resetBtn').addEventListener('click', ()=>{
   });
 });
 
-/* ===== Graphique des entrées par heure (soirée en cours) ===== */
+/* ===== Graphique des entrées par tranche de 15 min (soirée en cours) ===== */
 const HR_COLOR = '#c98500';          // palette validée, une seule série
+const HR_STEP  = 15 * 60 * 1000;     // tranche de 15 minutes
+
+function hrSlot(ts){ return Math.floor(ts / HR_STEP) * HR_STEP; }
+function hrLabel(t){
+  const d = new Date(t);
+  const m = d.getMinutes();
+  return m === 0 ? d.getHours() + 'h' : d.getHours() + 'h' + String(m).padStart(2,'0');
+}
 
 function hrBuckets(){
   const es = currentSession.entries;
   if(!es.length) return [];
-  const hourOf = ts => { const d = new Date(ts); d.setMinutes(0,0,0); return d.getTime(); };
-  const first = hourOf(es[0].ts);
-  const last  = Math.max(hourOf(es[es.length-1].ts), hourOf(Date.now()));
+  const first = hrSlot(es[0].ts);
+  const last  = Math.max(hrSlot(es[es.length-1].ts), hrSlot(Date.now()));
   const out = [];
-  for(let t = first; t <= last; t += 3600000){
+  for(let t = first; t <= last; t += HR_STEP){
     out.push({ t, count: 0, amount: 0 });
-    if(out.length > 24) break;       // garde-fou si la date de la tablette part en vrille
+    if(out.length > 96) break;       // garde-fou si la date de la tablette part en vrille
   }
   es.forEach(e=>{
-    const b = out.find(x => x.t === hourOf(e.ts));
+    const b = out.find(x => x.t === hrSlot(e.ts));
     if(b){ b.count++; b.amount += e.amount; }
   });
   return out;
@@ -1357,36 +1364,40 @@ function renderHourly(){
     return;
   }
 
-  const hide  = !!currentSession.totalHidden;
-  const peak  = data.reduce((a,b) => b.count > a.count ? b : a, data[0]);
-  const hLbl  = t => new Date(t).getHours() + 'h';
-  sub.textContent = `Heure la plus forte : ${hLbl(peak.t)} avec ${peak.count} entrée${peak.count>1?'s':''}`;
+  const hide = !!currentSession.totalHidden;
+  const peak = data.reduce((a,b) => b.count > a.count ? b : a, data[0]);
+  sub.textContent = `Quart d'heure le plus fort : ${hrLabel(peak.t)} avec ${peak.count} entrée${peak.count>1?'s':''}`;
 
   const W = 760, H = 260, PL = 14, PR = 14, PT = 30, PB = 30;
   const iw = W - PL - PR, ih = H - PT - PB;
-  const max = Math.max(1, ...data.map(d => d.count));
+  const max  = Math.max(1, ...data.map(d => d.count));
   const band = iw / data.length;
-  const bw = Math.min(24, Math.max(8, band - 14));   // <= 24px, le reste est de l'air
+  const bw   = Math.min(24, Math.max(5, band - Math.min(14, band * 0.35)));
+  const dense = data.length > 8;
+  const lastNonZero = data.reduce((acc,d,i) => d.count ? i : acc, -1);
 
   const bars = data.map((d,i)=>{
     const cx = PL + band*i + band/2;
     const h  = d.count ? Math.max(3, (d.count/max) * ih) : 0;
     const y  = PT + ih - h;
-    const r  = Math.min(4, h/2);
-    const cap = d.count && (d.count === max || i === data.length-1 || d.count >= max*0.6);
+    const r  = Math.min(4, h/2, bw/2);
+    // étiquettes de valeur : seulement le pic et la dernière tranche remplie
+    const cap = d.count && (d.count === max || i === lastNonZero);
+    // étiquettes d'axe : toutes les heures pleines si c'est dense, sinon toutes
+    const tick = !dense || new Date(d.t).getMinutes() === 0;
     return `
       <g class="hr-bar" data-i="${i}" data-cx="${cx}" data-y="${y}">
         ${ h ? `<path d="M${cx-bw/2} ${PT+ih} L${cx-bw/2} ${y+r} Q${cx-bw/2} ${y} ${cx-bw/2+r} ${y}
                  L${cx+bw/2-r} ${y} Q${cx+bw/2} ${y} ${cx+bw/2} ${y+r} L${cx+bw/2} ${PT+ih} Z"
                  fill="${HR_COLOR}"></path>` : '' }
         ${ cap ? `<text x="${cx}" y="${y-8}" text-anchor="middle" fill="#C7AFBE" font-size="13" font-weight="700">${d.count}</text>` : '' }
-        <text x="${cx}" y="${PT+ih+20}" text-anchor="middle" fill="#C7AFBE" font-size="12">${hLbl(d.t)}</text>
+        ${ tick ? `<text x="${cx}" y="${PT+ih+20}" text-anchor="middle" fill="#C7AFBE" font-size="12">${hrLabel(d.t)}</text>` : '' }
         <rect x="${cx-band/2}" y="${PT}" width="${band}" height="${ih}" fill="transparent"></rect>
       </g>`;
   }).join('');
 
   box.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Entrées par heure ce soir">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Entrées par tranche de 15 minutes ce soir">
       <line x1="${PL}" y1="${PT+ih}" x2="${W-PR}" y2="${PT+ih}" stroke="#40293C" stroke-width="1"></line>
       ${bars}
     </svg>
@@ -1397,8 +1408,8 @@ function renderHourly(){
     const d = data[+g.dataset.i];
     tip.innerHTML = `<b>${d.count} entrée${d.count>1?'s':''}</b>`
       + (hide ? '' : ` · ${fmtCHF(d.amount)}`)
-      + `<div class="t-d">entre ${hLbl(d.t)} et ${new Date(d.t).getHours()+1}h</div>`;
-    const r = box.getBoundingClientRect();
+      + `<div class="t-d">de ${hrLabel(d.t)} à ${hrLabel(d.t + HR_STEP)}</div>`;
+    const r  = box.getBoundingClientRect();
     const sv = box.querySelector('svg').getBoundingClientRect();
     const sx = sv.width / W, sy = sv.height / H;
     tip.style.left = (sv.left - r.left + (+g.dataset.cx) * sx) + 'px';
