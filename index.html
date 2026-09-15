@@ -508,6 +508,46 @@
   }
   .caisse-summary strong{ color: var(--good); }
 
+
+  /* ===== Tarif réduit ===== */
+  .tarif-row{ display:flex; align-items:center; gap:10px; margin: 0 0 12px; flex-wrap:wrap; }
+  .tarif-btn{
+    background: var(--surface); border: 1.5px solid var(--border);
+    border-radius: 999px; color: var(--muted);
+    font-family:'Work Sans',sans-serif; font-size: 14px; font-weight: 700;
+    padding: 10px 18px; cursor: pointer; transition: all .15s ease;
+  }
+  .tarif-btn[aria-pressed="true"]{
+    background: var(--domingo); border-color: var(--domingo); color: #2A1608;
+  }
+  .tarif-btn:disabled{ opacity:.4; cursor: default; }
+  .tarif-hint{ color: var(--muted); font-size: 12.5px; }
+
+  /* ===== Onglets du menu caisse ===== */
+  .tab-row{ display:flex; gap:8px; margin: 2px 0 14px; }
+  .tab-btn{
+    flex:1 1 0; background: var(--surface); border:1px solid var(--border);
+    border-radius: 12px; color: var(--muted);
+    font-family:'Work Sans',sans-serif; font-size: 13.5px; font-weight: 700;
+    padding: 10px 8px; cursor: pointer;
+  }
+  .tab-btn[aria-selected="true"]{ background: var(--surface-2); border-color: var(--domingo); color: var(--cream); }
+
+  /* ===== Écart de caisse ===== */
+  .ecart-box{
+    background: var(--surface); border:1px solid var(--border);
+    border-radius: 14px; padding: 12px 14px; margin-top: 12px; font-size: 13px;
+  }
+  .ecart-line{ display:flex; justify-content:space-between; padding: 4px 0; color: var(--muted); }
+  .ecart-line strong{ color: var(--cream); font-variant-numeric: tabular-nums; }
+  .ecart-line.sum{ border-top:1px solid var(--border); margin-top:4px; padding-top:8px; }
+  .ecart-final{ display:flex; justify-content:space-between; align-items:center;
+    border-top:1px solid var(--border); margin-top:6px; padding-top:10px; font-size: 15px; font-weight:700; }
+  .ecart-final .val{ font-family:'Fraunces',serif; font-size: 20px; }
+  .ecart-ok .val{ color: var(--good); }
+  .ecart-bad .val{ color: var(--mambo); }
+  .ecart-neutre .val{ color: var(--muted); }
+
   /* ===== Suivi à distance ===== */
   .sy-dot{
     display:inline-block; width:9px; height:9px; border-radius:50%;
@@ -686,6 +726,10 @@
 
       <section class="block payments-block">
         <div class="block-title">Entrée</div>
+        <div class="tarif-row">
+          <button class="tarif-btn" id="tarifBtn" aria-pressed="false">Réduit 15.-</button>
+          <span class="tarif-hint" id="tarifHint"></span>
+        </div>
         <div class="payments" id="paymentGrid"></div>
       </section>
     </div>
@@ -750,6 +794,15 @@ function renderSoireesPanel(){
     </div>
     <div class="empty-hint">Modifie le nom et le prix d'entrée de chaque soirée.</div>
     <div id="soireeEditRows" style="margin-top:8px;"></div>
+    <div class="empty-hint" style="margin-top:14px;">Tarif réduit, commun à toutes les soirées.</div>
+    <div class="soiree-edit-row" style="margin-top:6px;">
+      <span class="soiree-edit-dot" style="background:var(--domingo);"></span>
+      <span style="flex:1 1 auto;">Réduit</span>
+      <div class="soiree-price-wrap">
+        <input type="number" class="soiree-price-input" id="reducedPriceInput" value="${REDUCED_PRICE}" min="0" step="1" inputmode="numeric">
+        <span class="soiree-price-unit">.-</span>
+      </div>
+    </div>
     <div class="actions-row">
       <button class="btn-secondary" id="soireesSaveBtn">Enregistrer</button>
     </div>
@@ -780,6 +833,9 @@ function renderSoireesPanel(){
       target.price = priceVal;
     });
     if(!ok){ showToast("Nom et prix doivent être valides"); return; }
+    const red = parseFloat(document.getElementById('reducedPriceInput').value);
+    if(isNaN(red) || red < 0){ showToast("Tarif réduit invalide"); return; }
+    saveReducedPrice(red);
     saveSoireesConfig();
     document.getElementById('soireesOverlay').classList.remove('open');
     renderAll();
@@ -794,7 +850,21 @@ const METHODS = [
   {key:'invite', label:'Invité', free:true, color:'var(--mambo)'}
 ];
 
-let currentSession = { soiree: null, entries: [], fond: {}, totalHidden: false };
+let currentSession = { soiree: null, entries: [], fond: {}, caisse: {}, totalHidden: false };
+
+/* Tarif réduit : prix modifiable dans le menu Soirées, actif pour une seule entrée */
+let REDUCED_PRICE = 15;
+let tarifReduit = false;
+function loadReducedPrice(){
+  try{
+    const v = parseFloat(localStorage.getItem('syd-reduced-price'));
+    if(!isNaN(v) && v >= 0) REDUCED_PRICE = v;
+  }catch(e){}
+}
+function saveReducedPrice(v){
+  REDUCED_PRICE = v;
+  try{ localStorage.setItem('syd-reduced-price', String(v)); }catch(e){}
+}
 let history = [];
 
 const COINS = [0.05, 0.10, 0.20, 0.50, 1, 2, 5];
@@ -817,6 +887,7 @@ async function loadState(){
       if(parsed.date === todayISO()){
         currentSession = parsed;
         if(!currentSession.fond) currentSession.fond = {};
+        if(!currentSession.caisse) currentSession.caisse = {};
         if(typeof currentSession.totalHidden !== 'boolean') currentSession.totalHidden = false;
       }
     }
@@ -879,22 +950,36 @@ function renderPayments(){
     const btn = document.createElement('button');
     btn.className = 'pay-btn' + (m.free ? ' invite' : '');
     btn.style.setProperty('--accent', m.color);
-    const amount = m.free ? 0 : (so ? so.price : 0);
+    const amount = m.free ? 0 : (so ? (tarifReduit ? REDUCED_PRICE : so.price) : 0);
     btn.disabled = !so;
     btn.innerHTML = `<div class="plabel">${m.label}</div><div class="pamount">${so ? fmtCHF(amount) : '—'}</div>`;
-    btn.addEventListener('click', ()=> addEntry(m.key, amount));
+    btn.addEventListener('click', ()=> addEntry(m.key, amount, !m.free && tarifReduit));
     grid.appendChild(btn);
   });
 }
 
-function addEntry(method, amount){
+function addEntry(method, amount, reduced){
   const so = currentSoireeObj();
   if(!so) return;
-  currentSession.entries.push({
-    method, amount, soiree: so.key, soireeName: so.name, ts: Date.now()
-  });
+  const e = { method, amount, soiree: so.key, soireeName: so.name, ts: Date.now() };
+  if(reduced) e.reduced = true;
+  currentSession.entries.push(e);
+  tarifReduit = false;          // l'interrupteur se relâche après chaque entrée
   saveSession();
   renderAll();
+}
+
+function renderTarif(){
+  const btn = document.getElementById('tarifBtn');
+  const hint = document.getElementById('tarifHint');
+  const so = currentSoireeObj();
+  btn.textContent = `Réduit ${fmtCHF(REDUCED_PRICE)}`;
+  btn.setAttribute('aria-pressed', tarifReduit ? 'true' : 'false');
+  btn.disabled = !so;
+  const n = currentSession.entries.filter(e=>e.reduced).length;
+  hint.textContent = tarifReduit
+    ? "Tarif réduit actif pour la prochaine entrée"
+    : (n ? `${n} entrée${n>1?'s':''} au tarif réduit ce soir` : '');
 }
 
 function renderBreakdown(){
@@ -925,6 +1010,13 @@ function renderBreakdown(){
       <span class="r-amount">${currentSession.totalHidden ? '•••' : fmtCHF(d.amount)}</span>
     </div>`;
   }).join('');
+  const nRed = currentSession.entries.filter(e=>e.reduced).length;
+  if(nRed){
+    box.innerHTML += `<div class="breakdown-row" style="opacity:.75;">
+      <span>dont tarif réduit<span class="r-count">${nRed}×</span></span>
+      <span class="r-amount">${currentSession.totalHidden ? '•••' : fmtCHF(currentSession.entries.filter(e=>e.reduced).reduce((a,e)=>a+e.amount,0))}</span>
+    </div>`;
+  }
   totalEl.textContent = currentSession.totalHidden ? '•••••' : fmtCHF(totalAmount);
   document.getElementById('totalCount').textContent = `${currentSession.entries.length} entrée${currentSession.entries.length>1?'s':''}`;
 
@@ -963,6 +1055,7 @@ function renderHistory(){
     box.innerHTML = `<div class="empty-hint">Pas encore de soirée archivée.</div>`;
     return;
   }
+  const hide = !!currentSession.totalHidden;
   const rows = history.slice().reverse().map(h=>{
     const dateLabel = new Date(h.date).toLocaleDateString('fr-CH', {day:'2-digit', month:'2-digit', year:'numeric'});
     const hid = h.id || `${h.date}-${h.soiree}`;
@@ -970,11 +1063,11 @@ function renderHistory(){
       <div class="h-top">
         <span class="h-name">${h.soireeName || 'Soirée'}</span>
         <span class="h-top-right">
-          <span>${fmtCHF(h.totalAmount)}</span>
+          <span>${hide ? '•••••' : fmtCHF(h.totalAmount)}</span>
           <button class="h-delete" data-hid="${hid}" title="Supprimer" aria-label="Supprimer cette soirée">✕</button>
         </span>
       </div>
-      <div class="h-sub">${dateLabel} · ${h.totalCount} entrée${h.totalCount>1?'s':''} · Cash ${fmtCHF(h.perMethod.cash.amount)} · Carte ${fmtCHF(h.perMethod.carte.amount)} · TWINT ${fmtCHF(h.perMethod.twint.amount)} · Invité ${h.perMethod.invite.count}×</div>
+      <div class="h-sub">${dateLabel} · ${h.totalCount} entrée${h.totalCount>1?'s':''}${hide ? '' : ` · Cash ${fmtCHF(h.perMethod.cash.amount)} · Carte ${fmtCHF(h.perMethod.carte.amount)} · TWINT ${fmtCHF(h.perMethod.twint.amount)} · Invité ${h.perMethod.invite.count}×`}</div>
     </div>`;
   }).join('');
   box.innerHTML = rows;
@@ -991,16 +1084,24 @@ function renderHistory(){
   });
 }
 
-function computeFondTotal(){
+function computeDenomTotal(map){
   let total = 0;
-  Object.keys(currentSession.fond || {}).forEach(k=>{
-    total += parseFloat(k) * (currentSession.fond[k] || 0);
+  Object.keys(map || {}).forEach(k=>{
+    total += parseFloat(k) * (map[k] || 0);
   });
   return Math.round(total * 100) / 100;
 }
+function computeFondTotal(){ return computeDenomTotal(currentSession.fond); }
+function computeCaisseTotal(){ return computeDenomTotal(currentSession.caisse); }
+function cashSalesAmount(){
+  return Math.round(currentSession.entries
+    .filter(e=>e.method==='cash')
+    .reduce((s,e)=>s+e.amount, 0) * 100) / 100;
+}
 
-function denomRow(value, isCoin){
-  const qty = (currentSession.fond && currentSession.fond[value]) || 0;
+function denomRow(value, isCoin, target){
+  target = target || 'fond';
+  const qty = (currentSession[target] && currentSession[target][value]) || 0;
   const lineTotal = Math.round(value * qty * 100) / 100;
   const displayLabel = isCoin
     ? (value < 1 ? `${Math.round(value*100)} cts` : `${value} CHF`)
@@ -1016,39 +1117,59 @@ function denomRow(value, isCoin){
   </div>`;
 }
 
+let caisseTab = 'ouverture';   // ouverture | fermeture
+
 function renderFondPanel(){
   const panel = document.getElementById('fondPanel');
+  const target = caisseTab === 'fermeture' ? 'caisse' : 'fond';
+  const titre  = caisseTab === 'fermeture' ? 'Caisse en fin de soirée' : 'Fond de caisse';
+  const total  = caisseTab === 'fermeture' ? computeCaisseTotal() : computeFondTotal();
+  const totalLabel = caisseTab === 'fermeture' ? 'Total compté' : 'Total fond de caisse';
+
   panel.innerHTML = `
     <div class="fond-panel-header">
-      <div class="block-title">Fond de caisse</div>
-      <button class="fond-close-btn" id="fondCloseBtn">✕</button>
+      <div class="block-title">${titre}</div>
+      <button class="fond-close-btn" id="fondCloseBtn">&#10005;</button>
     </div>
+    <div class="tab-row" role="tablist">
+      <button class="tab-btn" id="tabOuverture" role="tab" aria-selected="${caisseTab==='ouverture'}">Ouverture</button>
+      <button class="tab-btn" id="tabFermeture" role="tab" aria-selected="${caisseTab==='fermeture'}">Fermeture</button>
+    </div>
+    <div class="empty-hint" style="margin-bottom:10px;">${
+      caisseTab === 'fermeture'
+        ? "Compte la caisse à la fermeture. L'écart avec le théorique se calcule tout seul."
+        : "Compte la caisse avant l'ouverture des portes."
+    }</div>
     <div class="fond-groups">
       <div>
         <div class="fond-group-title">Pièces</div>
-        ${COINS.map(v=>denomRow(v, true)).join('')}
+        ${COINS.map(v=>denomRow(v, true, target)).join('')}
       </div>
       <div>
         <div class="fond-group-title">Billets</div>
-        ${NOTES.map(v=>denomRow(v, false)).join('')}
+        ${NOTES.map(v=>denomRow(v, false, target)).join('')}
       </div>
     </div>
     <div class="fond-total-row">
-      <span class="flabel">Total fond de caisse</span>
-      <span class="fvalue">${fmtCHF(computeFondTotal())}</span>
+      <span class="flabel">${totalLabel}</span>
+      <span class="fvalue">${fmtCHF(total)}</span>
     </div>
-    <div class="caisse-summary"></div>
+    ${ caisseTab === 'fermeture' ? renderEcartHTML() : '<div class="caisse-summary"></div>' }
   `;
+
   document.getElementById('fondCloseBtn').addEventListener('click', ()=>{
     document.getElementById('fondOverlay').classList.remove('open');
   });
+  document.getElementById('tabOuverture').addEventListener('click', ()=>{ caisseTab='ouverture'; renderFondPanel(); });
+  document.getElementById('tabFermeture').addEventListener('click', ()=>{ caisseTab='fermeture'; renderFondPanel(); });
+
   panel.querySelectorAll('.denom-row').forEach(row=>{
     const value = row.dataset.value;
     const input = row.querySelector('input');
     const update = (newQty)=>{
       newQty = Math.max(0, newQty);
-      if(!currentSession.fond) currentSession.fond = {};
-      currentSession.fond[value] = newQty;
+      if(!currentSession[target]) currentSession[target] = {};
+      currentSession[target][value] = newQty;
       saveSession();
       renderFondPanel();
       renderBreakdown();
@@ -1057,16 +1178,35 @@ function renderFondPanel(){
     row.querySelector('.dec').addEventListener('click', ()=> update((parseInt(input.value)||0) - 1));
     input.addEventListener('change', ()=> update(parseInt(input.value) || 0));
   });
-  const cashAmount = currentSession.entries
-    .filter(e=>e.method==='cash')
-    .reduce((s,e)=>s+e.amount, 0);
-  renderCaisseSummary(cashAmount);
+
+  if(caisseTab === 'ouverture') renderCaisseSummary(cashSalesAmount());
+}
+
+function renderEcartHTML(){
+  const fond    = computeFondTotal();
+  const ventes  = cashSalesAmount();
+  const attendu = Math.round((fond + ventes) * 100) / 100;
+  const compte  = computeCaisseTotal();
+  const rien    = compte === 0;
+  const ecart   = Math.round((compte - attendu) * 100) / 100;
+  const cls = rien ? 'ecart-neutre' : (Math.abs(ecart) < 0.005 ? 'ecart-ok' : 'ecart-bad');
+  const txt = rien ? 'Compte la caisse ci-dessus'
+            : (Math.abs(ecart) < 0.005 ? 'Caisse juste' : (ecart > 0 ? 'Excédent' : 'Manque'));
+  const val = rien ? '—' : (ecart > 0 ? '+' : '') + fmtCHF(ecart);
+  return `<div class="ecart-box ${cls}">
+    <div class="ecart-line"><span>Fond de caisse à l'ouverture</span><strong>${fmtCHF(fond)}</strong></div>
+    <div class="ecart-line"><span>Entrées payées en cash</span><strong>${fmtCHF(ventes)}</strong></div>
+    <div class="ecart-line sum"><span>Caisse théorique</span><strong>${fmtCHF(attendu)}</strong></div>
+    <div class="ecart-line"><span>Caisse comptée</span><strong>${rien ? '—' : fmtCHF(compte)}</strong></div>
+    <div class="ecart-final"><span>${txt}</span><span class="val">${val}</span></div>
+  </div>`;
 }
 
 function renderAll(){
   document.getElementById('dateLabel').textContent = todayLabel();
   renderSoirees();
   renderPayments();
+  renderTarif();
   renderBreakdown();
   renderEntryList();
   renderHistory();
@@ -1088,10 +1228,19 @@ function showModal(message, onConfirm){
   backdrop.querySelector('.confirm').addEventListener('click', ()=>{ backdrop.remove(); onConfirm(); });
 }
 
+document.getElementById('tarifBtn').addEventListener('click', ()=>{
+  if(!currentSoireeObj()) return;
+  tarifReduit = !tarifReduit;
+  renderTarif();
+  renderPayments();
+});
+
 document.getElementById('eyeBtn').addEventListener('click', ()=>{
   currentSession.totalHidden = !currentSession.totalHidden;
+  // l'historique suit le même interrupteur que le total du soir
   saveSession();
   renderBreakdown();
+  renderHistory();
 });
 
 document.getElementById('soireesToggleBtn').addEventListener('click', ()=>{
@@ -1134,12 +1283,18 @@ document.getElementById('resetBtn').addEventListener('click', ()=>{
         soiree: currentSession.soiree,
         soireeName: so ? so.name : '',
         totalAmount, totalCount: currentSession.entries.length, perMethod,
+        reducedCount: currentSession.entries.filter(e=>e.reduced).length,
         fondTotal: computeFondTotal(),
+        caisseTotal: computeCaisseTotal(),
+        cashSales: cashSalesAmount(),
+        ecart: Math.round((computeCaisseTotal() - computeFondTotal() - cashSalesAmount()) * 100) / 100,
         entries: currentSession.entries.map(e=>({m:e.method, a:e.amount, ts:e.ts}))
       });
       await saveHistory();
     }
-    currentSession = { soiree: null, entries: [], date: todayISO(), fond: {}, totalHidden: false };
+    currentSession = { soiree: null, entries: [], date: todayISO(), fond: {}, caisse: {}, totalHidden: false };
+    tarifReduit = false;
+    caisseTab = 'ouverture';
     await saveSession();
     renderAll();
     showToast("Nouvelle soirée prête");
@@ -1460,6 +1615,7 @@ function syPayload(){
     amount: Math.round(amount * 100) / 100,
     per: per,
     fond: computeFondTotal(),
+    reduced: currentSession.entries.filter(e => e.reduced).length,
     labels: METHODS.map(m => ({ k:m.key, l:m.label }))
   };
 }
@@ -1619,6 +1775,7 @@ if(syKey()) syPush(true);
 
 (async function init(){
   loadSoireesConfig();
+  loadReducedPrice();
   await loadState();
   renderAll();
 })();
