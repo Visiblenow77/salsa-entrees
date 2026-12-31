@@ -5,7 +5,7 @@ const LIVE_KEY = 'syd-bar-live-key-v1';
 const METHODS = [{k:'twint',l:'TWINT'},{k:'carte',l:'Carte'},{k:'cash',l:'Cash'},{k:'invite',l:'Gratuit'}];
 const DEFAULT_CATALOG = [
   {id:'mojito',name:'Mojito',price:1000,active:true},
-  {id:'rum-coco',name:'Rum coco',price:1000,active:true},
+  {id:'rhum-coca',name:'Rhum coca',price:1000,active:true},
   {id:'whisky-coca',name:'Whisky coca',price:1000,active:true},
   {id:'gin-tonic',name:'Gin tonic',price:1000,active:true},
   {id:'malibu-ananas',name:'Malibu ananas',price:1000,active:true},
