@@ -19,6 +19,10 @@ function makeContext(locationString,storage=new Map()){
   const barSrc=fs.readFileSync('bar.js','utf8'),liveSrc=fs.readFileSync('live.js','utf8'),idx=fs.readFileSync('index.html','utf8');
   const bar=makeContext('http://test.example/bar.html',data);
   bar.run(barSrc);
+  assert.equal(bar.run("state.catalog.length"),12);
+  assert.equal(bar.run("state.catalog.filter(p=>p.price===1000).length"),8);
+  assert.equal(bar.run("state.catalog.find(p=>p.id==='cafe').price"),200);
+  assert.equal(bar.run("state.catalog.find(p=>p.id==='shoot').price"),800);
   bar.el('eventName').value='La Fiesta Mambo';bar.el('eventSave').listeners.click();
   bar.run("openPayment('mojito');addProduct('mojito');addProduct('corona')");
   assert.equal(bar.el('paymentDialog').open,true);
@@ -27,7 +31,7 @@ function makeContext(locationString,storage=new Map()){
   bar.run("const changed=copyState(); changed.catalog.find(p=>p.id==='mojito').price=800;commit(changed);addProduct('mojito')");
   assert.equal(bar.el('cartTotal').textContent,'8.–');bar.pay[0].listeners.click();
   assert.equal(bar.el('soldTotal').textContent,'34.–');
-  bar.run("addProduct('cocktail')");bar.pay[1].listeners.click();
+  bar.run("addProduct('gin-tonic')");bar.pay[1].listeners.click();
   assert.equal(bar.el('soldTotal').textContent,'44.–');bar.el('undoBtn').listeners.click();
   assert.equal(bar.el('soldTotal').textContent,'34.–');
   bar.run("openPayment('corona')");bar.pay[3].listeners.click();
@@ -39,6 +43,8 @@ function makeContext(locationString,storage=new Map()){
   assert.equal(bar.el('freeCount').textContent,1);
   assert.match(bar.el('methods').innerHTML,/profs\/invités/);
   assert.match(bar.el('journal').innerHTML,/Gratuit/);
+  bar.run("openPayment('autre-cocktail')");
+  assert.equal(bar.el('cartTotal').textContent,'10.–');assert.equal(bar.el('paymentDialog').open,true);bar.run('closePayment(true)');
   bar.run("openPayment('mojito');closePayment(true)");
   assert.equal(bar.run("cart.length"),0);
   bar.el('opening').value='50';bar.el('closing').value='76';bar.el('saveCash').listeners.click();

@@ -3,7 +3,20 @@ const DB = 'https://salsa-entrees-live-default-rtdb.europe-west1.firebasedatabas
 const STATE_KEY = 'syd-bar-state-v1';
 const LIVE_KEY = 'syd-bar-live-key-v1';
 const METHODS = [{k:'twint',l:'TWINT'},{k:'carte',l:'Carte'},{k:'cash',l:'Cash'},{k:'invite',l:'Gratuit'}];
-const DEFAULT_CATALOG = [{id:'mojito',name:'Mojito',price:1000,active:true},{id:'cocktail',name:'Cocktail',price:1000,active:true},{id:'corona',name:'Corona',price:600,active:true}];
+const DEFAULT_CATALOG = [
+  {id:'mojito',name:'Mojito',price:1000,active:true},
+  {id:'rum-coco',name:'Rum coco',price:1000,active:true},
+  {id:'whisky-coca',name:'Whisky coca',price:1000,active:true},
+  {id:'gin-tonic',name:'Gin tonic',price:1000,active:true},
+  {id:'malibu-ananas',name:'Malibu ananas',price:1000,active:true},
+  {id:'vodka-pomme',name:'Vodka pomme',price:1000,active:true},
+  {id:'passoa-orange',name:'Passoa orange',price:1000,active:true},
+  {id:'autre-cocktail',name:'Autre',price:1000,active:true},
+  {id:'corona',name:'Corona',price:600,active:true},
+  {id:'cafe',name:'Café',price:200,active:true},
+  {id:'chewing-gum',name:'Chewing-gum',price:200,active:true},
+  {id:'shoot',name:'Shoot',price:800,active:true}
+];
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const money = cents => (cents/100).toFixed(2).replace(/\.00$/,'') + '.–';

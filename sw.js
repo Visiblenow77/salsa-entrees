@@ -1,4 +1,4 @@
-const CACHE = 'syd-entrees-v15-bar-profs-invites';
+const CACHE = 'syd-entrees-v16-carte-bar';
 const ASSETS = [
   './',
   './index.html',
