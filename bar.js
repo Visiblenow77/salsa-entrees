@@ -83,12 +83,15 @@ function render(){
   $('soldCount').textContent=stats.count;$('soldTotal').textContent=money(stats.amount);$('freeCount').textContent=stats.per.invite.c;
   $('methods').innerHTML=METHODS.map(m=>'<div class="method-row"><span>'+m.l+' <small class="muted">'+stats.per[m.k].c+' conso.</small></span><strong>'+money(stats.per[m.k].a)+'</strong></div>').join('');
   const productRows=Object.values(stats.products).sort((a,b)=>b.qty-a.qty);
-  if(productRows.length)$('methods').innerHTML+='<div class="method-row"><strong>Consommations par boisson</strong></div>'+productRows.map(p=>'<div class="method-row"><span>'+esc(p.name)+' <small class="muted">× '+p.qty+' · '+p.paid+' payées, '+p.free+' profs/invités</small></span><strong>'+money(p.total)+'</strong></div>').join('');
-  $('journal').innerHTML=session.sales.slice().reverse().map(s=>{
+  $('productStats').innerHTML=productRows.map(p=>'<div class="method-row"><span>'+esc(p.name)+' <small class="muted">× '+p.qty+' · '+p.paid+' payées, '+p.free+' profs/invités</small></span><strong>'+money(p.total)+'</strong></div>').join('')||'<div class="muted">Aucune consommation enregistrée.</div>';
+  const saleRow=s=>{
     const time=new Date(s.ts).toLocaleTimeString('fr-CH',{hour:'2-digit',minute:'2-digit'});
     const label=METHODS.find(m=>m.k===s.method)?.l||s.method;
     return '<div class="sale'+(s.voidedAt?' void':'')+'"><div>'+esc(s.items.map(i=>i.qty+'× '+i.name).join(', '))+'<small>'+time+' · '+esc(label)+(s.voidedAt?' · Annulée':'')+'</small></div><strong>'+money(s.total)+'</strong></div>';
-  }).join('')||'<div class="muted">Aucune vente enregistrée.</div>';
+  };
+  const newest=session.sales.slice().reverse();
+  $('journal').innerHTML=newest.map(saleRow).join('')||'<div class="muted">Aucune vente enregistrée.</div>';
+  $('lastSale').innerHTML=newest.length?saleRow(newest[0]):'<span class="muted">Aucune vente enregistrée.</span>';
   $('undoBtn').disabled=!session.sales.some(s=>!s.voidedAt)||storageBroken;
   $('exportBtn').disabled=!session.sales.length;
   $('resetBtn').disabled=storageBroken;
@@ -142,6 +145,8 @@ for(const b of document.querySelectorAll('[data-pay]'))b.addEventListener('click
   const next=copyState();next.session.sales.push({id:uuid(),ts:Date.now(),method,items:lineItems,total});
   if(commit(next)){closePayment(true);toast(free?'Consommation prof/invité enregistrée (0 CHF)':'Vente enregistrée · '+money(total));}
 });
+$('journalBtn').addEventListener('click',()=>$('journalDialog').showModal());
+$('statsBtn').addEventListener('click',()=>$('statsDialog').showModal());
 $('undoBtn').addEventListener('click',()=>{
   if(cart.length){toast('Termine ou efface la commande en cours.');return;}
   const next=copyState(),sale=next.session.sales.slice().reverse().find(s=>!s.voidedAt);

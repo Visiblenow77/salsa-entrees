@@ -42,7 +42,10 @@ function makeContext(locationString,storage=new Map()){
   assert.equal(bar.run("summary(state.session).products.corona.free"),1);
   assert.equal(bar.run("summary(state.session).products.corona.paid"),1);
   assert.equal(bar.el('freeCount').textContent,1);
-  assert.match(bar.el('methods').innerHTML,/profs\/invités/);
+  assert.match(bar.el('productStats').innerHTML,/profs\/invités/);
+  bar.el('statsBtn').listeners.click();assert.equal(bar.el('statsDialog').open,true);
+  bar.el('journalBtn').listeners.click();assert.equal(bar.el('journalDialog').open,true);
+  assert.match(bar.el('lastSale').innerHTML,/Gratuit/);
   assert.match(bar.el('journal').innerHTML,/Gratuit/);
   bar.run("openPayment('autre-cocktail')");
   assert.equal(bar.el('cartTotal').textContent,'10.–');assert.equal(bar.el('paymentDialog').open,true);bar.run('closePayment(true)');
