@@ -1,8 +1,12 @@
-const CACHE = 'syd-entrees-v12';
+const CACHE = 'syd-entrees-v19-controle-caisse-bar';
 const ASSETS = [
   './',
   './index.html',
   './live.html',
+  './bar.html',
+  './bar.js',
+  './bar.webmanifest',
+  './live.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'
@@ -31,10 +35,11 @@ self.addEventListener('fetch', e => {
   const isPage = req.mode === 'navigate'
               || url.pathname.endsWith('/')
               || url.pathname.endsWith('index.html')
-              || url.pathname.endsWith('live.html');
+              || url.pathname.endsWith('live.html')
+              || url.pathname.endsWith('bar.html');
 
   if (isPage) {
-    const target = url.pathname.endsWith('live.html') ? './live.html' : './index.html';
+    const target = url.pathname.endsWith('live.html') ? './live.html' : url.pathname.endsWith('bar.html') ? './bar.html' : './index.html';
     // Reseau d'abord : la derniere version gagne, le cache prend le relais hors ligne
     e.respondWith(
       // cache:'reload' contourne le cache HTTP du navigateur : la tablette voit
@@ -48,7 +53,7 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Le reste (icones, manifeste, polices) : cache d'abord
+  // Scripts, icones, manifeste et polices : cache d'abord, renouvelé à chaque version
   e.respondWith(
     caches.match(req).then(hit => hit || fetch(req).then(res => {
       const copy = res.clone();
