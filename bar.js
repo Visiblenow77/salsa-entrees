@@ -25,7 +25,7 @@ const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.g
 function day(){
   const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 }
-function newSession(){return {id:uuid(),date:day(),name:'',opening:0,closing:null,sales:[]};}
+function newSession(){return {id:uuid(),date:day(),name:'',opening:0,closing:null,openingDenoms:{},closingDenoms:null,sales:[]};}
 function initialState(){return {catalog:DEFAULT_CATALOG.map(p=>({...p})),session:newSession(),history:[]};}
 let storageBroken=false, state;
 try{
@@ -182,27 +182,87 @@ $('saveCatalog').addEventListener('click',()=>{
   const next=copyState();next.catalog=editCatalog.map(p=>({...p,name:p.name.trim()}));
   if(commit(next)){$('configDialog').close();render();toast('Produits enregistrés');}
 });
-function cashValues(){
-  const open=Number($('opening').value),cl=$('closing').value.trim();
-  return {opening:Math.round(open*100),closing:cl===''?null:Math.round(Number(cl)*100)};
+// Same denominations as the entrance register; amounts in integer centimes.
+const CASH_COINS=[5,10,20,50,100,200,500],CASH_NOTES=[1000,2000,5000,10000,20000,100000];
+const CASH_DENOMS=[...CASH_COINS,...CASH_NOTES];
+let cashTab='opening',cashDraft=null;
+function cashCount(map){
+  return CASH_DENOMS.reduce((sum,v)=>sum+v*(Number.isInteger(map?.[v])&&map[v]>=0?map[v]:0),0);
+}
+function cashControl(session){
+  const opening=session.opening||0,cash=summary(session).per.cash.a,expected=opening+cash,closing=session.closing??null;
+  return {opening,cash,expected,closing,gap:closing===null?null:closing-expected};
+}
+function gapText(gap){return gap===null?'—':(gap>0?'+':'')+money(gap);}
+function renderCashSummary(){
+  if(!cashDraft)return;
+  const {opening,cash,expected,closing,gap}=cashControl({...state.session,...cashDraft});
+  $('cashCountLabel').textContent=cashTab==='opening'?"Fond d'ouverture":"Total compté après service";
+  $('cashCountCurrent').textContent=cashDraft[cashTab]===null?'—':money(cashDraft[cashTab]);
+  $('cashSummary').innerHTML='<div class="cash-line"><span>Fond de caisse</span><strong>'+money(opening)+'</strong></div>'+
+    '<div class="cash-line"><span>Encaissements cash du bar</span><strong>'+money(cash)+'</strong></div>'+
+    '<div class="cash-line sum"><span>Caisse attendue</span><strong>'+money(expected)+'</strong></div>'+
+    '<div class="cash-line"><span>Caisse réellement comptée</span><strong>'+(closing===null?'—':money(closing))+'</strong></div>'+
+    '<div class="cash-status '+(gap===null?'wait':gap===0?'ok':'bad')+'"><span>'+(gap===null?'Comptage après service non validé':gap===0?'Caisse juste':gap>0?'Excédent':'Manque')+'</span><span>'+gapText(gap)+'</span></div>';
 }
 function renderCash(){
-  const {opening,closing}=cashValues(),cash=summary(state.session).per.cash.a,expected=opening+cash;
-  $('cashSummary').innerHTML='Ventes cash : <strong>'+money(cash)+'</strong><br>Caisse théorique : <strong>'+money(expected)+'</strong>'+(closing!==null?'<br>Écart : <strong>'+money(closing-expected)+'</strong>':'');
+  const map=cashDraft[cashTab+'Denoms']||{};
+  $('cashOpenTab').setAttribute('aria-selected',String(cashTab==='opening'));
+  $('cashCloseTab').setAttribute('aria-selected',String(cashTab==='closing'));
+  const legacy=cashDraft[cashTab+'Denoms']==null&&cashDraft[cashTab]!==null&&cashDraft[cashTab]!==0;
+  $('cashHint').textContent=(cashTab==='opening'?'Compte les pièces et billets avant le service.':'Compte la caisse réelle après le service.')+(legacy?' Le montant précédent est conservé jusqu’au nouveau comptage.':'');
+  const row=(v)=>'<div class="denom-row" data-denom="'+v+'"><strong>'+(v<100?v+' cts':v/100+' CHF')+'</strong>'+
+    '<div class="denom-stepper"><button type="button" data-denom-step="-1" aria-label="Retirer une unité">−</button><input type="number" min="0" max="9999" step="1" value="'+(map[v]||0)+'" inputmode="numeric" aria-label="Nombre de '+v/100+' CHF"><button type="button" data-denom-step="1" aria-label="Ajouter une unité">+</button></div>'+
+    '<span class="denom-total">'+money(v*(map[v]||0))+'</span></div>';
+  $('cashRows').innerHTML='<div class="denom-group"><h3>Pièces</h3>'+CASH_COINS.map(row).join('')+'</div><div class="denom-group"><h3>Billets</h3>'+CASH_NOTES.map(row).join('')+'</div>';
+  renderCashSummary();
+}
+function setDenomCount(denom,qty){
+  if(!cashDraft||!CASH_DENOMS.includes(denom))return false;
+  const n=Math.min(9999,Math.max(0,Math.trunc(Number(qty)||0)));
+  const map={...(cashDraft[cashTab+'Denoms']||{}),[denom]:n};
+  cashDraft[cashTab+'Denoms']=map;cashDraft[cashTab]=cashCount(map);
+  renderCashSummary();
+  return n;
+}
+function selectCashTab(tab){
+  cashTab=tab;renderCash();
 }
 $('cashBtn').addEventListener('click',()=>{
-  $('opening').value=asCHF(state.session.opening);$('closing').value=state.session.closing===null?'':asCHF(state.session.closing);renderCash();$('cashDialog').showModal();
+  const s=state.session;
+  cashDraft={opening:s.opening||0,closing:s.closing??null,openingDenoms:s.openingDenoms?{...s.openingDenoms}:null,closingDenoms:s.closingDenoms?{...s.closingDenoms}:null};
+  selectCashTab('opening');$('cashDialog').showModal();
 });
-$('opening').addEventListener('input',renderCash);$('closing').addEventListener('input',renderCash);
+$('cashOpenTab').addEventListener('click',()=>selectCashTab('opening'));
+$('cashCloseTab').addEventListener('click',()=>selectCashTab('closing'));
+$('cashRows').addEventListener('click',e=>{
+  const step=e.target.closest('[data-denom-step]');if(!step)return;
+  const row=step.closest('[data-denom]'),input=row.querySelector('input');
+  const n=setDenomCount(Number(row.dataset.denom),Number(input.value)+Number(step.dataset.denomStep));
+  input.value=n;row.querySelector('.denom-total').textContent=money(Number(row.dataset.denom)*n);
+});
+$('cashRows').addEventListener('input',e=>{
+  const row=e.target.closest('[data-denom]');if(!row||e.target.tagName!=='INPUT')return;
+  const n=setDenomCount(Number(row.dataset.denom),e.target.value);
+  row.querySelector('.denom-total').textContent=money(Number(row.dataset.denom)*n);
+});
+$('cashRows').addEventListener('change',e=>{
+  const row=e.target.closest('[data-denom]');if(row&&e.target.tagName==='INPUT')e.target.value=setDenomCount(Number(row.dataset.denom),e.target.value);
+});
 $('saveCash').addEventListener('click',()=>{
-  const v=cashValues();
-  if(!Number.isInteger(v.opening)||v.opening<0||v.opening>10000000||v.opening%5||v.closing!==null&&(!Number.isInteger(v.closing)||v.closing<0||v.closing>10000000||v.closing%5)){toast('Montants invalides.');return;}
-  const next=copyState();Object.assign(next.session,v);
-  if(commit(next)){$('cashDialog').close();render();toast('Fond de caisse enregistré');}
+  if(!cashDraft)return;
+  if(cashTab==='closing'&&cashDraft.closing===null){
+    if(!confirm('Confirmer une caisse réellement comptée à 0 CHF ?'))return;
+    cashDraft.closing=0;cashDraft.closingDenoms={};
+  }
+  const valid=n=>Number.isSafeInteger(n)&&n>=0&&n%5===0;
+  if(!valid(cashDraft.opening)||(cashDraft.closing!==null&&!valid(cashDraft.closing))){toast('Montants invalides.');return;}
+  const next=copyState();Object.assign(next.session,cashDraft);
+  if(commit(next)){$('cashDialog').close();render();toast('Contrôle de caisse enregistré');cashDraft=null;}
 });
 $('historyBtn').addEventListener('click',()=>{
   $('historyList').innerHTML=state.history.slice().reverse().map(s=>{
-    const t=summary(s);return '<div class="history-row"><div><strong>'+esc(s.name||'Soirée')+'</strong><small>'+esc(s.date)+' · '+t.count+' conso.</small></div><strong>'+money(t.amount)+'</strong></div>';
+    const t=summary(s),c=cashControl(s);return '<div class="history-row"><div><strong>'+esc(s.name||'Soirée')+'</strong><small>'+esc(s.date)+' · '+t.count+' conso.</small><small>Fond : '+money(c.opening)+' · Attendu : '+money(c.expected)+' · Compté : '+(c.closing===null?'non compté':money(c.closing))+' · Écart : '+gapText(c.gap)+'</small></div><strong>'+money(t.amount)+'</strong></div>';
   }).join('')||'<div class="muted">Aucune soirée archivée.</div>';
   $('historyDialog').showModal();
 });

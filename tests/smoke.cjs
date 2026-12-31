@@ -48,8 +48,20 @@ function makeContext(locationString,storage=new Map()){
   assert.equal(bar.el('cartTotal').textContent,'10.–');assert.equal(bar.el('paymentDialog').open,true);bar.run('closePayment(true)');
   bar.run("openPayment('mojito');closePayment(true)");
   assert.equal(bar.run("cart.length"),0);
-  bar.el('opening').value='50';bar.el('closing').value='76';bar.el('saveCash').listeners.click();
-  assert.equal(bar.run('state.session.opening'),5000);assert.equal(bar.run('state.session.closing'),7600);
+  bar.el('cashBtn').listeners.click();
+  bar.run("setDenomCount(2000,2);setDenomCount(1000,1)");
+  assert.equal(bar.run('cashDraft.opening'),5000);
+  bar.el('cashCloseTab').listeners.click();
+  bar.run("setDenomCount(5000,1);setDenomCount(2000,1);setDenomCount(500,1);setDenomCount(100,1)");
+  assert.equal(bar.run('cashDraft.closing'),7600);
+  assert.match(bar.el('cashSummary').innerHTML,/Caisse juste/);
+  bar.run("setDenomCount(100,0)");
+  assert.match(bar.el('cashSummary').innerHTML,/Manque/);
+  bar.run("setDenomCount(100,2)");
+  assert.match(bar.el('cashSummary').innerHTML,/Excédent/);
+  bar.run("setDenomCount(100,1)");
+  bar.el('saveCash').listeners.click();
+  assert.equal(bar.run('state.session.opening'),5000);assert.equal(bar.run('state.session.closing'),7600);assert.equal(bar.run('state.session.openingDenoms[2000]'),2);assert.equal(bar.run('state.session.closingDenoms[5000]'),1);
   // Simulate reload on bar device without losing previous transactions.
   const reopened=makeContext('http://test.example/bar.html',data);reopened.run(barSrc);
   assert.equal(reopened.el('soldTotal').textContent,'34.–');
