@@ -695,6 +695,66 @@
     color: var(--muted); font-size: 13px; text-align:center;
     padding: 30px 10px; border: 1px dashed var(--border); border-radius: 14px;
   }
+
+  /* Tablettes paysage : le journal et le graphique se partagent la
+     hauteur réellement disponible, y compris avec la barre système. */
+  @media (min-width: 760px) and (orientation: landscape){
+    html,body{ height:100%; overflow-x:hidden; overflow-y:auto; }
+    body{ height:100vh; height:100dvh; }
+    .wrap{
+      height:100vh; height:100dvh; min-height:450px;
+      padding:clamp(7px, 1.3vh, 14px) clamp(10px, 1.6vw, 20px);
+    }
+    header{ align-items:center; gap:8px 12px; margin-bottom:9px; }
+    .brand-logo{ height:44px; }
+    .subdate{ font-size:13px; }
+    .header-actions{ gap:6px; }
+    .header-actions .icon-btn{ padding:8px 10px; font-size:13px; }
+    .totalbox{ min-width:145px; padding:6px 10px; }
+    .totalbox .amount{ font-size:28px; }
+    .main-grid{
+      min-height:338px;
+      grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr);
+      grid-template-rows:minmax(0,1fr);
+      gap:12px;
+    }
+    .col{ gap:9px; min-width:0; }
+    .soirees{ grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+    .soiree-tile{ padding:10px; min-width:0; }
+    .soiree-tile .name{ font-size:17px; overflow-wrap:anywhere; padding-right:8px; }
+    .soiree-tile .dot{ top:12px; right:9px; width:8px; height:8px; }
+    .tarif-row{ margin-bottom:8px; }
+    .tarif-btn{ padding:7px 14px; }
+    .payments{ grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
+    .pay-btn{ min-width:0; padding:8px; }
+    .entry-overview{
+      display:grid;
+      grid-template-rows:auto minmax(64px, .65fr) minmax(112px, 1.35fr);
+      min-width:0;
+    }
+    .entry-overview > .card{ min-height:0; min-width:0; padding:9px 11px; }
+    .entry-overview .block-title{ margin-bottom:4px; }
+    .entry-overview .breakdown-row{ padding:5px 0; font-size:13.5px; }
+    .entry-overview .actions-row{ margin-top:7px; gap:6px; flex-wrap:nowrap; }
+    .entry-overview .actions-row .btn-secondary{
+      min-width:0; min-height:36px; padding:7px 5px; font-size:12px;
+    }
+    .entry-overview > .card.grow{ padding:6px 11px; }
+    .entry-overview .grow .block-title{ font-size:15px; line-height:1.2; margin-bottom:3px; }
+    .entry-overview .entry-item{ padding:5px 0; font-size:12.5px; }
+    .entry-overview .hourly-sub{ margin:0 0 3px; font-size:11.5px; flex-shrink:0; }
+    .entry-overview .hourly-box{ min-height:0; }
+    .entry-overview .hourly-box svg{ position:absolute; inset:0; width:100%; height:100%; }
+    .entry-overview .hourly-empty{ padding:7px 6px; font-size:12px; }
+  }
+  @media (min-width: 760px) and (orientation: landscape) and (max-width: 1050px){
+    .header-actions .icon-btn{ padding:8px 7px; font-size:12px; gap:4px; }
+    .header-actions{ gap:5px; }
+    .totalbox{ min-width:122px; }
+    .totalbox .amount{ font-size:25px; }
+    .pay-btn .plabel{ font-size:18px; }
+    .soiree-tile .name{ font-size:16px; }
+  }
 </style>
 </head>
 <body>
@@ -757,7 +817,7 @@
       </section>
     </div>
 
-    <div class="col">
+    <div class="col entry-overview">
       <div class="card fixed">
         <div class="block-title">Détail de la soirée</div>
         <div id="breakdownBox"></div>
@@ -1375,12 +1435,16 @@ function renderHourly(){
   const peak = data.reduce((a,b) => b.count > a.count ? b : a, data[0]);
   sub.textContent = `Quart d'heure le plus fort : ${hrLabel(peak.t)} avec ${peak.count} entrée${peak.count>1?'s':''}`;
 
-  const W = 760, H = 260, PL = 14, PR = 14, PT = 30, PB = 30;
+  // Dimensionne le SVG sur son conteneur pour conserver des heures lisibles.
+  const W = Math.max(240, box.clientWidth || 760), H = Math.max(60, box.clientHeight || 260);
+  const PL = 19, PR = 19, PT = 18, PB = 21;
   const iw = W - PL - PR, ih = H - PT - PB;
   const max  = Math.max(1, ...data.map(d => d.count));
   const band = iw / data.length;
-  const bw   = Math.min(24, Math.max(5, band - Math.min(14, band * 0.35)));
-  const dense = data.length > 8;
+  const bw   = Math.min(24, Math.max(1, band - Math.min(10, band * 0.35)));
+  const dense = data.length > 8 || band < 38;
+  const tickStride = Math.max(1, Math.ceil(38 / (band * 4)));
+  let hourTick = 0;
   const lastNonZero = data.reduce((acc,d,i) => d.count ? i : acc, -1);
 
   const bars = data.map((d,i)=>{
@@ -1389,16 +1453,16 @@ function renderHourly(){
     const y  = PT + ih - h;
     const r  = Math.min(4, h/2, bw/2);
     // étiquettes de valeur : seulement le pic et la dernière tranche remplie
-    const cap = d.count && (d.count === max || i === lastNonZero);
+    const cap = d.count && (i === lastNonZero || d.t === peak.t || (band >= 24 && d.count === max));
     // étiquettes d'axe : toutes les heures pleines si c'est dense, sinon toutes
-    const tick = !dense || new Date(d.t).getMinutes() === 0;
+    const tick = !dense || (new Date(d.t).getMinutes() === 0 && hourTick++ % tickStride === 0);
     return `
       <g class="hr-bar" data-i="${i}" data-cx="${cx}" data-y="${y}">
         ${ h ? `<path d="M${cx-bw/2} ${PT+ih} L${cx-bw/2} ${y+r} Q${cx-bw/2} ${y} ${cx-bw/2+r} ${y}
                  L${cx+bw/2-r} ${y} Q${cx+bw/2} ${y} ${cx+bw/2} ${y+r} L${cx+bw/2} ${PT+ih} Z"
                  fill="${HR_COLOR}"></path>` : '' }
         ${ cap ? `<text x="${cx}" y="${y-8}" text-anchor="middle" fill="#C7AFBE" font-size="13" font-weight="700">${d.count}</text>` : '' }
-        ${ tick ? `<text x="${cx}" y="${PT+ih+20}" text-anchor="middle" fill="#C7AFBE" font-size="12">${hrLabel(d.t)}</text>` : '' }
+        ${ tick ? `<text x="${cx}" y="${PT+ih+15}" text-anchor="middle" fill="#C7AFBE" font-size="11">${hrLabel(d.t)}</text>` : '' }
         <rect x="${cx-band/2}" y="${PT}" width="${band}" height="${ih}" fill="transparent"></rect>
       </g>`;
   }).join('');
@@ -1430,6 +1494,8 @@ function renderHourly(){
     g.addEventListener('touchstart', ()=>{ show(g); setTimeout(hideTip, 2200); }, {passive:true});
   });
 }
+
+window.addEventListener('resize', renderHourly);
 
 /* ===== Statistiques ===== */
 const SV_COLORS = { cash:'#199e70', carte:'#c98500', twint:'#d55181', invite:'#9085e9' };
