@@ -72,7 +72,7 @@ function compatible(){
 }
 function paymentRows(d,isBar){
   const per=d?.per||{};
-  const methods=METHODS.filter(([k])=>!isBar||k!=='invite');
+  const methods=isBar?[['twint','TWINT'],['carte','Carte'],['cash','Cash'],['invite','Gratuit']]:METHODS;
   const max=Math.max(1,...methods.map(([k])=>num(per[k]?.a)));
   return methods.map(([k,l])=>{
     const n=num(per[k]?.c),a=num(per[k]?.a);

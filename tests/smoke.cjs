@@ -2,7 +2,7 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('assert/stric
 const {webcrypto,randomUUID}=require('node:crypto');
 const data=new Map(), liveDB=new Map(), timers=[];
 function makeContext(locationString,storage=new Map()){
-  const elements=new Map(),pay=['cash','carte','twint'].map(m=>({dataset:{pay:m},listeners:{},addEventListener(k,f){this.listeners[k]=f;}}));
+  const elements=new Map(),pay=['twint','carte','cash','invite'].map(m=>({dataset:{pay:m},listeners:{},addEventListener(k,f){this.listeners[k]=f;}}));
   function el(id){
     if(!elements.has(id))elements.set(id,{id,textContent:'',innerHTML:'',value:'',hidden:false,disabled:false,dataset:{},listeners:{},className:'',classList:{toggle(){},remove(){},add(){},contains(){return false;}},setAttribute(){},addEventListener(k,f){this.listeners[k]=f;},showModal(){this.open=true;},close(){this.open=false;},querySelector(){return el('dummy');},appendChild(){},remove(){},select(){},focus(){},closest(){return null;}});
     return elements.get(id);
@@ -20,26 +20,34 @@ function makeContext(locationString,storage=new Map()){
   const bar=makeContext('http://test.example/bar.html',data);
   bar.run(barSrc);
   bar.el('eventName').value='La Fiesta Mambo';bar.el('eventSave').listeners.click();
-  bar.run("addProduct('mojito');addProduct('mojito');addProduct('corona')");
-  assert.equal(bar.el('cartTotal').textContent,'26.–');bar.pay[0].listeners.click();
+  bar.run("openPayment('mojito');addProduct('mojito');addProduct('corona')");
+  assert.equal(bar.el('paymentDialog').open,true);
+  assert.equal(bar.el('cartTotal').textContent,'26.–');bar.pay[2].listeners.click();assert.equal(bar.el('paymentDialog').open,false);
   assert.equal(bar.el('soldTotal').textContent,'26.–');assert.equal(bar.el('soldCount').textContent,3);
   bar.run("const changed=copyState(); changed.catalog.find(p=>p.id==='mojito').price=800;commit(changed);addProduct('mojito')");
-  assert.equal(bar.el('cartTotal').textContent,'8.–');bar.pay[2].listeners.click();
+  assert.equal(bar.el('cartTotal').textContent,'8.–');bar.pay[0].listeners.click();
   assert.equal(bar.el('soldTotal').textContent,'34.–');
   bar.run("addProduct('cocktail')");bar.pay[1].listeners.click();
   assert.equal(bar.el('soldTotal').textContent,'44.–');bar.el('undoBtn').listeners.click();
   assert.equal(bar.el('soldTotal').textContent,'34.–');
+  bar.run("openPayment('corona')");bar.pay[3].listeners.click();
+  assert.equal(bar.el('soldTotal').textContent,'34.–');
+  assert.equal(bar.run("summary(state.session).per.invite.c"),1);
+  assert.equal(bar.run("summary(state.session).products.corona.total"),600);
+  assert.match(bar.el('journal').innerHTML,/Gratuit/);
+  bar.run("openPayment('mojito');closePayment(true)");
+  assert.equal(bar.run("cart.length"),0);
   bar.el('opening').value='50';bar.el('closing').value='76';bar.el('saveCash').listeners.click();
   assert.equal(bar.run('state.session.opening'),5000);assert.equal(bar.run('state.session.closing'),7600);
   // Simulate reload on bar device without losing previous transactions.
   const reopened=makeContext('http://test.example/bar.html',data);reopened.run(barSrc);
   assert.equal(reopened.el('soldTotal').textContent,'34.–');
-  assert.equal(reopened.run("summary(state.session).count"),4);
+  assert.equal(reopened.run("summary(state.session).count"),5);
   const date=reopened.run("state.session.date");
   const barKey='b'.repeat(32),entryKey='a'.repeat(32);
   data.set('syd-bar-live-key-v1',barKey);
   await reopened.run('sendLive()');
-  assert.equal(liveDB.get(barKey).amount,34);
+  assert.equal(liveDB.get(barKey).amount,34);assert.equal(liveDB.get(barKey).per.invite.c,1);
   assert.equal(liveDB.get(barKey).per.cash.a,26);
   liveDB.set(entryKey,{t:Date.now(),date,soiree:'La Fiesta Mambo',count:3,amount:36,per:{cash:{c:1,a:18},twint:{c:1,a:18},carte:{c:0,a:0},invite:{c:1,a:0}},fond:50,reduced:0});
   const phoneStorage=new Map();
@@ -50,7 +58,7 @@ function makeContext(locationString,storage=new Map()){
   const p2=makeContext('http://test.example/live.html#bar='+barKey,phoneStorage);p2.run(liveSrc);
   await new Promise(r=>setImmediate(r));
   assert.equal(p2.run("keys.entry"),entryKey);assert.equal(p2.run("keys.bar"),barKey);
-  assert.equal(p2.run("compatible()"),true);assert.match(p2.el('app').innerHTML,/id="globalTotal">70.–/);
+  assert.equal(p2.run("compatible()"),true);assert.match(p2.el('app').innerHTML,/Gratuit/);assert.match(p2.el('app').innerHTML,/id="globalTotal">70.–/);
   liveDB.set(barKey,{...liveDB.get(barKey),soiree:'Domingo'});
   await p2.run("tickOne('bar')");
   assert.equal(p2.run('compatible()'),false);assert.match(p2.el('app').innerHTML,/id="globalTotal">—/);
@@ -68,5 +76,7 @@ function makeContext(locationString,storage=new Map()){
   await entry.run("loadState()");assert.equal(entry.run("currentSession.entries.length"),1);
   await entry.run("saveSession()");assert.equal(JSON.parse(entry.storage.get('syd-current-session')).date,'2026-12-30');
   for(const m of idx.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)){if(m[1].trim())new vm.Script(m[1]);}
-  console.log('PASS: panier, prix historique, 3 modes, annulation, fond de caisse, stockage, double QR, total global, protection soirées différentes et session après minuit. Firebase simulé, aucun appel réseau.');
+  const markup=fs.readFileSync('bar.html','utf8');
+  assert.deepEqual([...markup.matchAll(/data-pay="([^"]+)"/g)].map(m=>m[1]),['twint','carte','cash','invite']);
+  console.log('PASS: ouverture paiement, panier, prix historique, 4 modes (gratuit en dernier), annulation, fond de caisse, stockage, double QR, total global, protection soirées différentes et session après minuit. Firebase simulé, aucun appel réseau.');
 })().catch(e=>{console.error(e);process.exitCode=1});

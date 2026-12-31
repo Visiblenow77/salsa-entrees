@@ -2,7 +2,7 @@
 const DB = 'https://salsa-entrees-live-default-rtdb.europe-west1.firebasedatabase.app';
 const STATE_KEY = 'syd-bar-state-v1';
 const LIVE_KEY = 'syd-bar-live-key-v1';
-const METHODS = [{k:'cash',l:'Cash'},{k:'carte',l:'Carte'},{k:'twint',l:'TWINT'}];
+const METHODS = [{k:'twint',l:'TWINT'},{k:'carte',l:'Carte'},{k:'cash',l:'Cash'},{k:'invite',l:'Gratuit'}];
 const DEFAULT_CATALOG = [{id:'mojito',name:'Mojito',price:1000,active:true},{id:'cocktail',name:'Cocktail',price:1000,active:true},{id:'corona',name:'Corona',price:600,active:true}];
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -51,9 +51,13 @@ function render(){
   $('eventName').disabled=session.sales.length>0;$('eventSave').disabled=session.sales.length>0;
   $('eventDate').textContent=new Date(session.date+'T12:00:00').toLocaleDateString('fr-CH',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
   $('products').innerHTML=state.catalog.filter(p=>p.active).map(p=>'<button class="product" data-product="'+esc(p.id)+'" '+(!session.name||storageBroken?'disabled':'')+'><strong>'+esc(p.name)+'</strong><span>'+money(p.price)+'</span><b>'+((cart.find(i=>i.id===p.id)||{}).qty||'')+'</b></button>').join('') || '<div class="muted">Aucun produit actif. Ajoute des produits dans les réglages.</div>';
-  $('productsHint').textContent=session.name?'':'Choisis et valide la soirée avant d’enregistrer des consommations.';
+  $('productsHint').textContent=session.name?'Choisis une boisson pour afficher les modes de paiement.':'Choisis et valide la soirée avant d’enregistrer des consommations.';
   $('cart').innerHTML=cart.length?cart.map(i=>'<div class="line"><div><strong>'+esc(i.name)+'</strong><div class="muted">'+money(i.price)+'/ unité</div></div><div class="qty"><button data-minus="'+esc(i.id)+'" aria-label="Retirer une unité">−</button><span>'+i.qty+'</span><button data-plus="'+esc(i.id)+'" aria-label="Ajouter une unité">+</button></div><strong>'+money(i.qty*i.price)+'</strong></div>').join(''):'<div class="muted">Tape sur les produits pour préparer une commande.</div>';
   $('cartTotal').textContent=money(basketTotal());
+  $('pendingTotal').textContent=money(basketTotal());
+  $('resumeOrder').hidden=!cart.length;
+  $('payTitle').textContent=cart.length===1?cart[0].name:'Paiement de la commande';
+  for(const badge of document.querySelectorAll('[data-pay-amount]'))badge.textContent=money(badge.dataset.payAmount==='invite'?0:basketTotal());
   for(const b of document.querySelectorAll('[data-pay]'))b.disabled=!cart.length||!session.name||storageBroken;
   $('clearBtn').disabled=!cart.length;
   $('soldCount').textContent=stats.count;$('soldTotal').textContent=money(stats.amount);
@@ -76,13 +80,30 @@ function addProduct(id){
   else {const p=state.catalog.find(p=>p.id===id&&p.active);if(p)cart.push({id:p.id,name:p.name,price:p.price,qty:1});}
   render();
 }
-$('products').addEventListener('click',e=>{const b=e.target.closest('[data-product]');if(b)addProduct(b.dataset.product);});
+function openPayment(id){
+  if(id)addProduct(id);
+  if(cart.length&&!$('paymentDialog').open)$('paymentDialog').showModal();
+}
+function closePayment(clear=false){
+  if(clear)cart=[];
+  if($('paymentDialog').open)$('paymentDialog').close();
+  render();
+}
+$('products').addEventListener('click',e=>{const b=e.target.closest('[data-product]');if(b)openPayment(b.dataset.product);});
+$('resumeOrder').addEventListener('click',()=>openPayment());
+$('addAnother').addEventListener('click',()=>closePayment());
+$('cancelPay').addEventListener('click',()=>closePayment(true));
+$('paymentDialog').addEventListener('cancel',e=>{e.preventDefault();closePayment(true);});
 $('cart').addEventListener('click',e=>{
   const plus=e.target.closest('[data-plus]'),minus=e.target.closest('[data-minus]');
   if(plus)addProduct(plus.dataset.plus);
-  if(minus){const line=cart.find(i=>i.id===minus.dataset.minus);if(line&&--line.qty===0)cart=cart.filter(i=>i.qty>0);render();}
+  if(minus){
+    const line=cart.find(i=>i.id===minus.dataset.minus);
+    if(line&&--line.qty===0)cart=cart.filter(i=>i.qty>0);
+    if(!cart.length)closePayment(true);else render();
+  }
 });
-$('clearBtn').addEventListener('click',()=>{cart=[];render();});
+$('clearBtn').addEventListener('click',()=>closePayment(true));
 function setEvent(){
   if(state.session.sales.length)return;
   const name=$('eventName').value.trim();if(!name){toast('Indique le nom de la soirée.');return;}
@@ -93,9 +114,13 @@ $('eventSave').addEventListener('click',setEvent);
 $('eventName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();setEvent();}});
 for(const b of document.querySelectorAll('[data-pay]'))b.addEventListener('click',()=>{
   if(!cart.length||!state.session.name||storageBroken)return;
-  const method=b.dataset.pay, lineItems=cart.map(i=>({...i}));
-  const next=copyState();next.session.sales.push({id:uuid(),ts:Date.now(),method,items:lineItems,total:basketTotal()});
-  if(commit(next)){const total=basketTotal();cart=[];render();toast('Vente enregistrée · '+money(total));}
+  const method=b.dataset.pay;
+  if(!METHODS.some(m=>m.k===method))return;
+  const free=method==='invite', total=free?0:basketTotal();
+  // Garder le prix catalogue pour référence, mais aucune recette pour les boissons offertes.
+  const lineItems=cart.map(i=>free?({...i,listPrice:i.price,price:0}):({...i}));
+  const next=copyState();next.session.sales.push({id:uuid(),ts:Date.now(),method,items:lineItems,total});
+  if(commit(next)){closePayment(true);toast(free?'Consommation(s) offerte(s) enregistrée(s)':'Vente enregistrée · '+money(total));}
 });
 $('undoBtn').addEventListener('click',()=>{
   if(cart.length){toast('Termine ou efface la commande en cours.');return;}
@@ -181,7 +206,7 @@ function queueLive(now=false){
 }
 function livePayload(){
   const s=state.session,t=summary(s);
-  return {t:Date.now(),date:s.date,soiree:s.name||null,count:t.count,amount:t.amount/100,per:Object.fromEntries(Object.entries(t.per).map(([k,v])=>[k,{c:v.c,a:v.a/100}])),fond:s.opening/100,reduced:0,labels:[...METHODS,{k:'invite',l:'Invité'}]};
+  return {t:Date.now(),date:s.date,soiree:s.name||null,count:t.count,amount:t.amount/100,per:Object.fromEntries(Object.entries(t.per).map(([k,v])=>[k,{c:v.c,a:v.a/100}])),fond:s.opening/100,reduced:0,labels:METHODS};
 }
 async function sendLive(){
   const key=liveKey();if(!key)return;if(liveBusy){queueLive();return;}
