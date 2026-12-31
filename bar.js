@@ -40,7 +40,7 @@ function summary(session){
     transactions++;amount+=sale.total;
     const qty=sale.items.reduce((a,i)=>a+i.qty,0);count+=qty;
     if(per[sale.method]){per[sale.method].c+=qty;per[sale.method].a+=sale.total;}
-    for(const line of sale.items){const k=line.id;products[k] ||= {name:line.name,qty:0,total:0};products[k].qty+=line.qty;products[k].total+=line.price*line.qty;}
+    for(const line of sale.items){const k=line.id;products[k] ||= {name:line.name,qty:0,free:0,paid:0,total:0};products[k].qty+=line.qty;products[k].total+=line.price*line.qty;if(sale.method==='invite')products[k].free+=line.qty;else products[k].paid+=line.qty;}
   }
   return {count,amount,transactions,per,products};
 }
@@ -60,10 +60,10 @@ function render(){
   for(const badge of document.querySelectorAll('[data-pay-amount]'))badge.textContent=money(badge.dataset.payAmount==='invite'?0:basketTotal());
   for(const b of document.querySelectorAll('[data-pay]'))b.disabled=!cart.length||!session.name||storageBroken;
   $('clearBtn').disabled=!cart.length;
-  $('soldCount').textContent=stats.count;$('soldTotal').textContent=money(stats.amount);
+  $('soldCount').textContent=stats.count;$('soldTotal').textContent=money(stats.amount);$('freeCount').textContent=stats.per.invite.c;
   $('methods').innerHTML=METHODS.map(m=>'<div class="method-row"><span>'+m.l+' <small class="muted">'+stats.per[m.k].c+' conso.</small></span><strong>'+money(stats.per[m.k].a)+'</strong></div>').join('');
   const productRows=Object.values(stats.products).sort((a,b)=>b.qty-a.qty);
-  if(productRows.length)$('methods').innerHTML+='<div class="method-row"><strong>Ventes par produit</strong></div>'+productRows.map(p=>'<div class="method-row"><span>'+esc(p.name)+' <small class="muted">× '+p.qty+'</small></span><strong>'+money(p.total)+'</strong></div>').join('');
+  if(productRows.length)$('methods').innerHTML+='<div class="method-row"><strong>Consommations par boisson</strong></div>'+productRows.map(p=>'<div class="method-row"><span>'+esc(p.name)+' <small class="muted">× '+p.qty+' · '+p.paid+' payées, '+p.free+' profs/invités</small></span><strong>'+money(p.total)+'</strong></div>').join('');
   $('journal').innerHTML=session.sales.slice().reverse().map(s=>{
     const time=new Date(s.ts).toLocaleTimeString('fr-CH',{hour:'2-digit',minute:'2-digit'});
     const label=METHODS.find(m=>m.k===s.method)?.l||s.method;
@@ -117,10 +117,10 @@ for(const b of document.querySelectorAll('[data-pay]'))b.addEventListener('click
   const method=b.dataset.pay;
   if(!METHODS.some(m=>m.k===method))return;
   const free=method==='invite', total=free?0:basketTotal();
-  // Garder le prix catalogue pour référence, mais aucune recette pour les boissons offertes.
+  // Garder le prix catalogue pour référence, mais aucune recette pour les consommations des professeurs et invités.
   const lineItems=cart.map(i=>free?({...i,listPrice:i.price,price:0}):({...i}));
   const next=copyState();next.session.sales.push({id:uuid(),ts:Date.now(),method,items:lineItems,total});
-  if(commit(next)){closePayment(true);toast(free?'Consommation(s) offerte(s) enregistrée(s)':'Vente enregistrée · '+money(total));}
+  if(commit(next)){closePayment(true);toast(free?'Consommation prof/invité enregistrée (0 CHF)':'Vente enregistrée · '+money(total));}
 });
 $('undoBtn').addEventListener('click',()=>{
   if(cart.length){toast('Termine ou efface la commande en cours.');return;}

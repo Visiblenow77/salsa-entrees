@@ -88,7 +88,7 @@ function station(t){
     detail='<div class="soiree">'+esc(d.soiree||'Aucune soirée sélectionnée')+' · '+esc(safeDate(d.date)||'Date inconnue')+(num(d.t)?' · mis à jour '+ago(d.t):'')+'</div>'+
       '<div class="card-grid"><div class="metric"><span>'+(isBar?'Consommations':'Entrées')+'</span><strong>'+count(d.count)+'</strong></div><div class="metric"><span>Encaissé</span><strong>'+chf(d.amount)+'</strong></div></div>'+
       '<div class="muted">Répartition des paiements</div>'+paymentRows(d,isBar)+
-      (!isBar&&num(d.reduced)?'<p class="note">'+count(d.reduced)+' au tarif réduit</p>':'')+
+      (isBar?'<p class="note">'+count(d.per?.invite?.c)+' consommation(s) profs et invités (sans encaissement)</p>':num(d.reduced)?'<p class="note">'+count(d.reduced)+' au tarif réduit</p>':'')+
       '<div class="fond">Fond de caisse : <strong>'+chf(d.fond)+'</strong></div>';
   }
   return '<section class="card"><div class="section-head"><h2>'+LABELS[t]+'</h2><div class="status"><span class="dot '+cls+'"></span>'+label+'</div></div>'+detail+'</section>';

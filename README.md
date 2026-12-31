@@ -5,7 +5,7 @@
 - `index.html` reste la caisse des entrées, avec la conservation de la soirée en cours jusqu'à son archivage explicite.
 - `bar.html` est la caisse indépendante du bar : sélection tactile d’une boisson, fenêtre de choix TWINT/Carte/Cash/Gratuit, quantités et ajout facultatif d’une autre boisson, prix modifiables, journal, annulations, ouverture/fermeture, archives et export CSV. Les valeurs initiales sont Mojito 10 CHF, Cocktail 10 CHF, Corona 6 CHF.
 - Les ventes et les tarifs du bar restent stockés dans le navigateur de sa tablette, séparément de la caisse des entrées. Exporter le CSV régulièrement ; ne pas effacer les données du navigateur.
-- Les boutons de paiement **enregistrent** un paiement déjà reçu sur le terminal ou via TWINT ; ils ne déclenchent aucun encaissement ni remboursement. Gratuit (toujours en dernière position) comptabilise les consommations offertes sans augmenter les recettes.
+- Les boutons de paiement **enregistrent** un paiement déjà reçu sur le terminal ou via TWINT ; ils ne déclenchent aucun encaissement ni remboursement. Gratuit (toujours en dernière position) comptabilise les consommations des professeurs et invités qui ne paient pas, sans augmenter les recettes. Le bilan distingue les quantités payées et gratuites pour chaque boisson.
 
 ### Suivre les deux caisses sur le téléphone
 
