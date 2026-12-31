@@ -1,4 +1,4 @@
-const CACHE = 'syd-entrees-v20-bar-tablette';
+const CACHE = 'syd-entrees-v21-graphique-tablette';
 const ASSETS = [
   './',
   './index.html',
