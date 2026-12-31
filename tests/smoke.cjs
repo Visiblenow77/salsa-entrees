@@ -23,6 +23,7 @@ function makeContext(locationString,storage=new Map()){
   assert.equal(bar.run("state.catalog.filter(p=>p.price===1000).length"),8);
   assert.equal(bar.run("state.catalog.find(p=>p.id==='cafe').price"),200);
   assert.equal(bar.run("state.catalog.find(p=>p.id==='shoot').price"),800);
+  assert.deepEqual([...bar.el('products').innerHTML.split('secondary-grid')[1].matchAll(/data-product="([^"]+)"/g)].map(m=>m[1]),['corona','shoot','cafe','chewing-gum']);
   bar.el('eventName').value='La Fiesta Mambo';bar.el('eventSave').listeners.click();
   bar.run("openPayment('mojito');addProduct('mojito');addProduct('corona')");
   assert.equal(bar.el('paymentDialog').open,true);

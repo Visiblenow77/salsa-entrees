@@ -13,9 +13,9 @@ const DEFAULT_CATALOG = [
   {id:'passoa-orange',name:'Passoa orange',price:1000,active:true},
   {id:'autre-cocktail',name:'Autre',price:1000,active:true},
   {id:'corona',name:'Corona',price:600,active:true},
+  {id:'shoot',name:'Shoot',price:800,active:true},
   {id:'cafe',name:'Café',price:200,active:true},
-  {id:'chewing-gum',name:'Chewing-gum',price:200,active:true},
-  {id:'shoot',name:'Shoot',price:800,active:true}
+  {id:'chewing-gum',name:'Chewing-gum',price:200,active:true}
 ];
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -63,7 +63,14 @@ function render(){
   if(document.activeElement!==$('eventName'))$('eventName').value=session.name;
   $('eventName').disabled=session.sales.length>0;$('eventSave').disabled=session.sales.length>0;
   $('eventDate').textContent=new Date(session.date+'T12:00:00').toLocaleDateString('fr-CH',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
-  $('products').innerHTML=state.catalog.filter(p=>p.active).map(p=>'<button class="product" data-product="'+esc(p.id)+'" '+(!session.name||storageBroken?'disabled':'')+'><strong>'+esc(p.name)+'</strong><span>'+money(p.price)+'</span><b>'+((cart.find(i=>i.id===p.id)||{}).qty||'')+'</b></button>').join('') || '<div class="muted">Aucun produit actif. Ajoute des produits dans les réglages.</div>';
+  const productTile=p=>'<button class="product" data-product="'+esc(p.id)+'" '+(!session.name||storageBroken?'disabled':'')+'><strong>'+esc(p.name)+'</strong><span>'+money(p.price)+'</span><b>'+((cart.find(i=>i.id===p.id)||{}).qty||'')+'</b></button>';
+  const secondaryOrder=['corona','shoot','cafe','chewing-gum'];
+  const activeProducts=state.catalog.filter(p=>p.active);
+  const mainProducts=activeProducts.filter(p=>!secondaryOrder.includes(p.id));
+  const secondaryProducts=secondaryOrder.map(id=>activeProducts.find(p=>p.id===id)).filter(Boolean);
+  $('products').innerHTML=(mainProducts.length?'<div class="product-grid cocktail-grid">'+mainProducts.map(productTile).join('')+'</div>':'')+
+    (secondaryProducts.length?'<div class="product-grid secondary-grid">'+secondaryProducts.map(productTile).join('')+'</div>':'')||
+    '<div class="muted">Aucun produit actif. Ajoute des produits dans les réglages.</div>';
   $('productsHint').textContent=session.name?'Choisis une boisson pour afficher les modes de paiement.':'Choisis et valide la soirée avant d’enregistrer des consommations.';
   $('cart').innerHTML=cart.length?cart.map(i=>'<div class="line"><div><strong>'+esc(i.name)+'</strong><div class="muted">'+money(i.price)+'/ unité</div></div><div class="qty"><button data-minus="'+esc(i.id)+'" aria-label="Retirer une unité">−</button><span>'+i.qty+'</span><button data-plus="'+esc(i.id)+'" aria-label="Ajouter une unité">+</button></div><strong>'+money(i.qty*i.price)+'</strong></div>').join(''):'<div class="muted">Tape sur les produits pour préparer une commande.</div>';
   $('cartTotal').textContent=money(basketTotal());
