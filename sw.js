@@ -1,10 +1,11 @@
-const CACHE = 'syd-entrees-v19-controle-caisse-bar';
+const CACHE = 'syd-entrees-v20-bar-tablette';
 const ASSETS = [
   './',
   './index.html',
   './live.html',
   './bar.html',
   './bar.js',
+  './bar.js?v=20',
   './bar.webmanifest',
   './live.js',
   './manifest.webmanifest',
