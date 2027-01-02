@@ -44,8 +44,9 @@ function commit(next){
   state=next;queueLive();return true;
 }
 function copyState(){return JSON.parse(JSON.stringify(state));}
+function emptyMethods(){return Object.fromEntries(METHODS.map(m=>[m.k,{c:0,a:0}]));}
 function summary(session){
-  const per={cash:{c:0,a:0},carte:{c:0,a:0},twint:{c:0,a:0},invite:{c:0,a:0}};
+  const per=emptyMethods();
   let count=0,amount=0,transactions=0;
   const products={};
   for(const sale of session.sales){
@@ -53,9 +54,41 @@ function summary(session){
     transactions++;amount+=sale.total;
     const qty=sale.items.reduce((a,i)=>a+i.qty,0);count+=qty;
     if(per[sale.method]){per[sale.method].c+=qty;per[sale.method].a+=sale.total;}
-    for(const line of sale.items){const k=line.id;products[k] ||= {name:line.name,qty:0,free:0,paid:0,total:0};products[k].qty+=line.qty;products[k].total+=line.price*line.qty;if(sale.method==='invite')products[k].free+=line.qty;else products[k].paid+=line.qty;}
+    for(const line of sale.items){
+      const k=line.id;
+      const p=products[k] ||= {name:line.name,qty:0,free:0,paid:0,total:0,per:emptyMethods()};
+      const free=sale.method==='invite', value=free?0:line.price*line.qty;
+      p.qty+=line.qty;p.total+=value;
+      if(free)p.free+=line.qty;else p.paid+=line.qty;
+      if(p.per[sale.method]){p.per[sale.method].c+=line.qty;p.per[sale.method].a+=value;}
+    }
   }
   return {count,amount,transactions,per,products};
+}
+// Historique calculé à la lecture, à partir des ventes archivées (prix d'origine).
+function paymentBreakdown(t){
+  return '<div class="history-methods">'+METHODS.map(m=>{
+    const p=t.per[m.k];
+    return '<div class="history-method"><span>'+m.l+'</span><strong>'+money(p.a)+'</strong><small>'+p.c+' conso.</small></div>';
+  }).join('')+'</div>';
+}
+function productBreakdown(t){
+  const rows=Object.values(t.products).sort((a,b)=>b.qty-a.qty||a.name.localeCompare(b.name,'fr'));
+  if(!rows.length)return '<p class="muted">Aucune consommation enregistrée.</p>';
+  function cell(p){
+    return '<span class="breakdown-qty">'+p.c+'</span><small>'+money(p.a)+'</small>';
+  }
+  function totalCell(qty,amount){return '<span class="breakdown-qty">'+qty+'</span><small>'+money(amount)+'</small>';}
+  return '<p class="breakdown-legend">Quantités et montants encaissés (CHF)</p><div class="breakdown-scroll" tabindex="0" role="region" aria-label="Détail des boissons par paiement"><table class="breakdown-table"><thead><tr><th scope="col">Boisson</th>'+METHODS.map(m=>'<th scope="col">'+m.l+'</th>').join('')+'<th scope="col">Total</th></tr></thead><tbody>'+
+    rows.map(p=>'<tr><th scope="row">'+esc(p.name)+'</th>'+METHODS.map(m=>'<td>'+cell(p.per[m.k])+'</td>').join('')+'<td>'+totalCell(p.qty,p.total)+'</td></tr>').join('')+
+    '</tbody><tfoot><tr><th scope="row">Total</th>'+METHODS.map(m=>'<td>'+cell(t.per[m.k])+'</td>').join('')+'<td>'+totalCell(t.count,t.amount)+'</td></tr></tfoot></table></div>';
+}
+function historyCard(s,index){
+  const t=summary(s),c=cashControl(s);
+  return '<details class="history-item"><summary class="history-heading"><div><strong>'+esc(s.name||'Soirée')+'</strong><small>'+esc(s.date)+' · '+t.count+' conso.</small></div><div class="history-heading-total"><strong>'+money(t.amount)+'</strong><span class="history-arrow" aria-hidden="true">⌄</span></div></summary><div class="history-content">'+
+    '<h3>Paiements</h3>'+paymentBreakdown(t)+'<h3>Détail par boisson</h3>'+productBreakdown(t)+
+    '<h3>Contrôle de caisse</h3><div class="cash-summary"><div class="cash-line"><span>Fond de caisse</span><strong>'+money(c.opening)+'</strong></div><div class="cash-line"><span>Ventes cash</span><strong>'+money(c.cash)+'</strong></div><div class="cash-line sum"><span>Attendu</span><strong>'+money(c.expected)+'</strong></div><div class="cash-line"><span>Compté</span><strong>'+(c.closing===null?'Non compté':money(c.closing))+'</strong></div><div class="cash-status '+(c.gap===null?'wait':c.gap===0?'ok':'bad')+'"><span>Écart</span><span>'+gapText(c.gap)+'</span></div></div>'+
+    '<div class="dialog-actions"><button type="button" class="btn secondary" data-export-session="'+index+'">Exporter cette soirée en CSV</button></div></div></details>';
 }
 function basketTotal(){return cart.reduce((a,i)=>a+i.price*i.qty,0);}
 function render(){
@@ -82,8 +115,7 @@ function render(){
   $('clearBtn').disabled=!cart.length;
   $('soldCount').textContent=stats.count;$('soldTotal').textContent=money(stats.amount);$('freeCount').textContent=stats.per.invite.c;
   $('methods').innerHTML=METHODS.map(m=>'<div class="method-row"><span>'+m.l+' <small class="muted">'+stats.per[m.k].c+' conso.</small></span><strong>'+money(stats.per[m.k].a)+'</strong></div>').join('');
-  const productRows=Object.values(stats.products).sort((a,b)=>b.qty-a.qty);
-  $('productStats').innerHTML=productRows.map(p=>'<div class="method-row"><span>'+esc(p.name)+' <small class="muted">× '+p.qty+' · '+p.paid+' payées, '+p.free+' profs/invités</small></span><strong>'+money(p.total)+'</strong></div>').join('')||'<div class="muted">Aucune consommation enregistrée.</div>';
+  $('productStats').innerHTML=productBreakdown(stats);
   const saleRow=s=>{
     const time=new Date(s.ts).toLocaleTimeString('fr-CH',{hour:'2-digit',minute:'2-digit'});
     const label=METHODS.find(m=>m.k===s.method)?.l||s.method;
@@ -266,10 +298,14 @@ $('saveCash').addEventListener('click',()=>{
   if(commit(next)){$('cashDialog').close();render();toast('Contrôle de caisse enregistré');cashDraft=null;}
 });
 $('historyBtn').addEventListener('click',()=>{
-  $('historyList').innerHTML=state.history.slice().reverse().map(s=>{
-    const t=summary(s),c=cashControl(s);return '<div class="history-row"><div><strong>'+esc(s.name||'Soirée')+'</strong><small>'+esc(s.date)+' · '+t.count+' conso.</small><small>Fond : '+money(c.opening)+' · Attendu : '+money(c.expected)+' · Compté : '+(c.closing===null?'non compté':money(c.closing))+' · Écart : '+gapText(c.gap)+'</small></div><strong>'+money(t.amount)+'</strong></div>';
-  }).join('')||'<div class="muted">Aucune soirée archivée.</div>';
+  $('historyList').innerHTML=state.history.map((s,index)=>historyCard(s,index)).reverse().join('')||'<div class="muted">Aucune soirée archivée.</div>';
   $('historyDialog').showModal();
+});
+$('historyList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-export-session]');
+  if(!b)return;
+  const s=state.history[Number(b.dataset.exportSession)];
+  if(s)exportCSV([s]);
 });
 function csvCell(v){
   let s=String(v??'');if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';
