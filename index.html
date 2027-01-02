@@ -719,6 +719,16 @@
   .night-cash-row .good{color:var(--good)}
   .night-cash-row .bad{color:#ff9cac}
   .night-note{color:var(--muted);font-size:12px;line-height:1.5;margin:9px 0 0}
+  .night-hours-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px}
+  .sv-night-body .night-hours-head .sv-h{margin:0}
+  .night-hours-controls{display:flex;gap:5px}
+  .night-hours-controls .sv-chip{min-height:37px;padding:6px 11px}
+  .night-hours-frame{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:8px}
+  .night-hours-scroll{overflow-x:auto;padding-bottom:3px;overscroll-behavior-inline:contain}
+  .night-hours-scroll svg{display:block;width:100%;height:auto}
+  .night-hours-caption{font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.45}
+  .night-hours-caption strong{color:var(--cream)}
+  .night-hours-scroll:focus-visible{outline:2px solid var(--domingo);outline-offset:2px}
   .night-journal{margin-top:16px;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface)}
   .night-journal summary{cursor:pointer;font-weight:650;min-height:32px}
   .night-journal .sv-scroll{max-height:230px}
@@ -1587,6 +1597,57 @@ function svNightCash(h){
     row('Écart'+(unconfirmed?' enregistré':''),gap===null?'Non enregistré':(gap>0?'+':'')+fmtCHF(gap),unconfirmed||gap===null?'':gap===0?'good':'bad')+'</div>'+
     (unconfirmed?'<p class="night-note">Pour cette archive, un montant à zéro ne permet pas de savoir si la caisse a réellement été comptée.</p>':'');
 }
+// Répartition chronologique uniquement à partir des horodatages réellement archivés.
+function svNightHourBuckets(h,minutes){
+  const step=minutes*60000,counts=new Map();
+  let valid=0;
+  for(const entry of Array.isArray(h.entries)?h.entries:[]){
+    const ts=entry?.ts;
+    if(!Number.isFinite(ts)||ts<=0||!Number.isFinite(new Date(ts).getTime()))continue;
+    const bucket=Math.floor(ts/step)*step;
+    counts.set(bucket,(counts.get(bucket)||0)+1);valid++;
+  }
+  if(!counts.size)return {data:[],valid:0,sparse:false};
+  const times=[...counts.keys()].sort((a,b)=>a-b);
+  const first=times[0],last=times[times.length-1],span=(last-first)/step+1;
+  const sparse=span>192;
+  const data=sparse?times.map(t=>({t,count:counts.get(t)})):Array.from({length:span},(_,i)=>{
+    const t=first+i*step;return {t,count:counts.get(t)||0};
+  });
+  return {data,valid,sparse};
+}
+function svNightHoursChart(h,minutes){
+  const {data,valid,sparse}=svNightHourBuckets(h,minutes);
+  if(!data.length)return '<div class="sv-empty">Aucune heure d’arrivée enregistrée pour cette soirée.</div>';
+  const W=Math.max(480,data.length*(sparse?52:23)+58),H=sparse?222:202,L=35,R=14,T=22,B=sparse?48:30;
+  const iw=W-L-R,ih=H-T-B,slot=iw/data.length,bw=Math.min(38,Math.max(4,slot-5));
+  const max=Math.max(...data.map(d=>d.count),1),niceMax=max<=4?max:Math.ceil(max/4)*4;
+  const y=n=>T+ih-(n/niceMax)*ih;
+  const ticks=[...new Set([0,Math.round(niceMax/2),niceMax])].map(n=>
+    '<line x1="'+L+'" y1="'+y(n)+'" x2="'+(W-R)+'" y2="'+y(n)+'" stroke="var(--sv-grid)" stroke-width="1"/><text x="'+(L-6)+'" y="'+(y(n)+4)+'" fill="#C7AFBE" font-size="10" text-anchor="end">'+n+'</text>'
+  ).join('');
+  const peak=data.reduce((best,d)=>d.count>best.count?d:best,data[0]);
+  const step=minutes*60000;
+  let lastLabel=-99;
+  const bars=data.map((d,i)=>{
+    const cx=L+(i+.5)*slot,top=y(d.count),label=hrLabel(d.t);
+    const ticksEvery=Math.max(1,Math.ceil((sparse?70:42)/slot));
+    const wantLabel=i===0||(sparse||minutes===60?i%ticksEvery===0:new Date(d.t).getMinutes()===0)||i===data.length-1;
+    const showLabel=wantLabel&&i-lastLabel>=ticksEvery;
+    if(showLabel)lastLabel=i;
+    return '<g><title>'+svEsc(svShortDate(d.t)+' · '+label+' – '+hrLabel(d.t+step)+' : '+d.count+' entrée'+(d.count===1?'':'s'))+'</title>'+
+      (d.count?'<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+top.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(T+ih-top).toFixed(1)+'" rx="3" fill="'+(d.t===peak.t?'#D6A34D':'#c98500')+'"/><text x="'+cx.toFixed(1)+'" y="'+(top-4).toFixed(1)+'" text-anchor="middle" fill="#F3E9DC" font-size="10" font-weight="600">'+d.count+'</text>':'')+
+      (showLabel?'<text x="'+cx.toFixed(1)+'" y="'+(H-B+16)+'" text-anchor="middle" fill="#C7AFBE" font-size="10.5">'+svEsc(label)+'</text>'+(sparse?'<text x="'+cx.toFixed(1)+'" y="'+(H-B+29)+'" text-anchor="middle" fill="#C7AFBE" font-size="10">'+svShortDate(d.t).replace(',','')+'</text>':''):'')+'</g>';
+  }).join('');
+  const peakText=(sparse?svShortDate(peak.t)+' · ':'')+hrLabel(peak.t)+' – '+hrLabel(peak.t+step);
+  const note=Number.isFinite(h.totalCount)&&valid!==h.totalCount?' · '+svNum(valid)+' entrées avec heure sur '+svNum(h.totalCount):'';
+  return '<p class="night-hours-caption">Pic : <strong>'+svEsc(peakText)+' · '+svNum(peak.count)+' entrée'+(peak.count===1?'':'s')+'</strong>'+svEsc(note)+'</p>'+
+    (sparse?'<p class="night-hours-caption">Période étendue : seules les tranches contenant des entrées sont affichées.</p>':'')+
+    '<div class="night-hours-frame"><div class="night-hours-scroll" tabindex="0" role="region" aria-label="Graphique des entrées par tranche de '+minutes+' minutes"><svg viewBox="0 0 '+W+' '+H+'" style="min-width:'+W+'px" role="img" aria-label="Entrées par tranche de '+minutes+' minutes. Pic : '+svEsc(peakText)+', '+peak.count+' entrées">'+ticks+bars+'<line x1="'+L+'" y1="'+(T+ih)+'" x2="'+(W-R)+'" y2="'+(T+ih)+'" stroke="var(--sv-axis)"/></svg></div></div>';
+}
+function svNightHoursSection(h){
+  return '<div class="night-hours-head"><h3 class="sv-h">Entrées par tranche horaire</h3><div class="night-hours-controls" role="group" aria-label="Durée des tranches"><button type="button" class="sv-chip" data-night-minutes="15" aria-pressed="true">15 min</button><button type="button" class="sv-chip" data-night-minutes="60" aria-pressed="false">1 h</button></div></div><div id="svNightHoursPlot">'+svNightHoursChart(h,15)+'</div>';
+}
 function svNightJournal(h){
   if(!Array.isArray(h.entries)||!h.entries.length)return '<p class="night-note">Le journal individuel n’est pas disponible pour cette archive.</p>';
   const rows=h.entries.slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
@@ -1606,11 +1667,19 @@ function svOpenNight(h){
     svNightTile('Total entrées',svNum(count),svNum(Math.max(0,count-guests))+' payantes')+
     svNightTile('Encaissé',fmtCHF(amount))+
     svNightTile('Invités / gratuits',svNum(guests))+
-    svNightTile('Tarifs réduits',reduced)+'</div>'+
+    svNightTile('Tarifs réduits',reduced)+'</div>'+svNightHoursSection(h)+
     '<h3 class="sv-h">Répartition des paiements</h3><table class="sv-table"><thead><tr><th>Paiement</th><th>Entrées</th><th>Encaissé</th></tr></thead><tbody>'+
     ['twint','carte','cash','invite'].map(k=>{const d=svMethod(h,k);const m=METHODS.find(x=>x.key===k);return '<tr><td><span class="sv-dot" style="background:'+SV_COLORS[k]+'"></span>'+svEsc(m.label)+'</td><td>'+svNum(d.count)+'</td><td>'+fmtCHF(d.amount)+'</td></tr>';}).join('')+
     '<tr><td><strong>Total</strong></td><td><strong>'+svNum(count)+'</strong></td><td><strong>'+fmtCHF(amount)+'</strong></td></tr></tbody></table>'+
     '<h3 class="sv-h">Contrôle de caisse</h3>'+svNightCash(h)+svNightJournal(h);
+  const body=document.getElementById('svNightBody');
+  const controls=body.querySelectorAll('[data-night-minutes]');
+  controls.forEach(button=>button.addEventListener('click',()=>{
+    const minutes=Number(button.dataset.nightMinutes);
+    if(minutes!==15&&minutes!==60)return;
+    controls.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+    document.getElementById('svNightHoursPlot').innerHTML=svNightHoursChart(h,minutes);
+  }));
   const dialog=document.getElementById('svNightDialog');
   if(!dialog.open)dialog.showModal();
 }
