@@ -1,4 +1,4 @@
-const CACHE = 'syd-entrees-v26-archives-chiffrees';
+const CACHE = 'syd-entrees-v27-import-csv-entrees';
 const ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,7 @@ const ASSETS = [
   './bar.webmanifest',
   './live.js',
   './archive.js',
-  './archive.js?v=26',
+  './archive.js?v=27',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'
