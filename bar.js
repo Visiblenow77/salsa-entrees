@@ -25,6 +25,19 @@ const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.g
 function day(){
   const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 }
+function archiveYear(date){
+  const match=/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(date??''));
+  if(!match)return null;
+  return Number(match[1])+(match[2]==='12'&&match[3]==='31'?1:0);
+}
+function archiveYears(sessions,currentDate){
+  const current=archiveYear(currentDate)||new Date().getFullYear();
+  return [...new Set([current,current-1,...sessions.map(s=>archiveYear(s?.date)).filter(y=>y!==null)])].sort((a,b)=>b-a);
+}
+function isInArchiveYear(session,year){
+  return year==='all'||archiveYear(session?.date)===Number(year);
+}
+let historyYear=String(archiveYear(day())||new Date().getFullYear());
 function newSession(){return {id:uuid(),date:day(),name:'',opening:0,closing:null,openingDenoms:{},closingDenoms:null,sales:[]};}
 function initialState(){return {catalog:DEFAULT_CATALOG.map(p=>({...p})),session:newSession(),history:[]};}
 let storageBroken=false, state;
@@ -85,7 +98,7 @@ function productBreakdown(t){
 }
 function historyCard(s,index){
   const t=summary(s),c=cashControl(s);
-  return '<details class="history-item"><summary class="history-heading"><div><strong>'+esc(s.name||'Soirée')+'</strong><small>'+esc(s.date)+' · '+t.count+' conso.</small></div><div class="history-heading-total"><strong>'+money(t.amount)+'</strong><span class="history-arrow" aria-hidden="true">⌄</span></div></summary><div class="history-content">'+
+  return '<details class="history-item"><summary class="history-heading"><div><strong>'+esc(s.name||'Soirée')+'</strong><small>'+esc(s.date)+' · '+(archiveYear(s.date)!==null?'Année '+archiveYear(s.date)+' · ':'')+t.count+' conso.</small></div><div class="history-heading-total"><strong>'+money(t.amount)+'</strong><span class="history-arrow" aria-hidden="true">⌄</span></div></summary><div class="history-content">'+
     '<h3>Paiements</h3>'+paymentBreakdown(t)+'<h3>Détail par boisson</h3>'+productBreakdown(t)+
     '<h3>Contrôle de caisse</h3><div class="cash-summary"><div class="cash-line"><span>Fond de caisse</span><strong>'+money(c.opening)+'</strong></div><div class="cash-line"><span>Ventes cash</span><strong>'+money(c.cash)+'</strong></div><div class="cash-line sum"><span>Attendu</span><strong>'+money(c.expected)+'</strong></div><div class="cash-line"><span>Compté</span><strong>'+(c.closing===null?'Non compté':money(c.closing))+'</strong></div><div class="cash-status '+(c.gap===null?'wait':c.gap===0?'ok':'bad')+'"><span>Écart</span><span>'+gapText(c.gap)+'</span></div></div>'+
     '<div class="dialog-actions"><button type="button" class="btn secondary" data-export-session="'+index+'">Exporter cette soirée en CSV</button></div></div></details>';
@@ -297,10 +310,22 @@ $('saveCash').addEventListener('click',()=>{
   const next=copyState();Object.assign(next.session,cashDraft);
   if(commit(next)){$('cashDialog').close();render();toast('Contrôle de caisse enregistré');cashDraft=null;}
 });
+function renderBarHistory(){
+  const years=archiveYears(state.history,day());
+  const select=$('historyYear');
+  select.innerHTML=years.map(y=>'<option value="'+y+'">'+y+'</option>').join('')+'<option value="all">Toutes les années</option>';
+  if(historyYear!=='all'&&!years.includes(Number(historyYear)))historyYear=String(archiveYear(day())||new Date().getFullYear());
+  select.value=historyYear;
+  const filtered=state.history.map((s,index)=>({s,index})).filter(({s})=>isInArchiveYear(s,historyYear)).reverse();
+  $('historyList').innerHTML=filtered.map(({s,index})=>historyCard(s,index)).join('')||'<div class="muted">Aucune soirée archivée pour cette année.</div>';
+  $('exportHistorySelection').disabled=!filtered.some(({s})=>s.sales.length);
+}
 $('historyBtn').addEventListener('click',()=>{
-  $('historyList').innerHTML=state.history.map((s,index)=>historyCard(s,index)).reverse().join('')||'<div class="muted">Aucune soirée archivée.</div>';
+  renderBarHistory();
   $('historyDialog').showModal();
 });
+$('historyYear').addEventListener('change',e=>{historyYear=e.target.value;renderBarHistory();});
+$('exportHistorySelection').addEventListener('click',()=>exportCSV(state.history.filter(s=>isInArchiveYear(s,historyYear))));
 $('historyList').addEventListener('click',e=>{
   const b=e.target.closest('[data-export-session]');
   if(!b)return;
