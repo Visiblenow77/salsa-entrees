@@ -1,13 +1,15 @@
-const CACHE = 'syd-entrees-v25-annees';
+const CACHE = 'syd-entrees-v26-archives-chiffrees';
 const ASSETS = [
   './',
   './index.html',
   './live.html',
   './bar.html',
   './bar.js',
-  './bar.js?v=25',
+  './bar.js?v=26',
   './bar.webmanifest',
   './live.js',
+  './archive.js',
+  './archive.js?v=26',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'
