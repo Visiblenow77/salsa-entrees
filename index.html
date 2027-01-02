@@ -618,6 +618,8 @@
   }
   .sv-fgroup{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .sv-flabel{ color: var(--muted); font-size: 12px; margin-right:2px; }
+  .sv-year-select{background:var(--surface);border:1px solid var(--domingo);border-radius:10px;color:var(--cream);font:600 14px 'Work Sans',sans-serif;min-height:40px;padding:8px 12px;cursor:pointer}
+  .sv-year-note{width:100%;color:var(--muted);font-size:12px;line-height:1.4;margin-top:-6px}
   .sv-chip{
     background: var(--surface);
     border: 1px solid var(--border);
@@ -1187,12 +1189,14 @@ function renderEntryList(){
 function renderHistory(){
   const box = document.getElementById('historyList');
   if(!box) return;                 // le bloc vit dans le panneau Stats, pas toujours monté
-  if(history.length === 0){
-    box.innerHTML = `<div class="empty-hint">Pas encore de soirée archivée.</div>`;
+  const filtered=svFiltered();
+  if(filtered.length === 0){
+    box.innerHTML = `<div class="empty-hint">Aucune soirée sur cette sélection.</div>`;
     return;
   }
   const hide = false;          // le panneau Stats n'est pas exposé à la porte
-  const rows = history.map((h,index)=>{
+  const rows = filtered.map(h=>{
+    const index=history.indexOf(h);
     const dateLabel = new Date(h.date).toLocaleDateString('fr-CH', {day:'2-digit', month:'2-digit', year:'numeric'});
     const hid = h.id || `${h.date}-${h.soiree}`;
     return `<div class="history-item">
@@ -1214,7 +1218,7 @@ function renderHistory(){
       showModal("Supprimer cette soirée de l'historique ? Cette action est définitive.", async ()=>{
         history = history.filter(h=> (h.id || `${h.date}-${h.soiree}`) !== hid);
         await saveHistory();
-        renderHistory();
+        renderStatsPanel();
         showToast("Soirée supprimée");
       });
     });
@@ -1547,7 +1551,20 @@ window.addEventListener('resize', renderHourly);
 /* ===== Statistiques ===== */
 const SV_COLORS = { cash:'#199e70', carte:'#c98500', twint:'#d55181', invite:'#9085e9' };
 const SV_BAR = '#c98500';
-let svRange = 90;      // jours ; 0 = tout
+function archiveYear(date){
+  const match=/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(date??''));
+  if(!match)return null;
+  return Number(match[1])+(match[2]==='12'&&match[3]==='31'?1:0);
+}
+function archiveYears(sessions,currentDate){
+  const current=archiveYear(currentDate)||new Date().getFullYear();
+  return [...new Set([current,current-1,...sessions.map(s=>archiveYear(s?.date)).filter(y=>y!==null)])].sort((a,b)=>b-a);
+}
+function isInArchiveYear(session,year){
+  return year==='all'||archiveYear(session?.date)===Number(year);
+}
+let svYear = String(archiveYear(todayISO())||new Date().getFullYear());
+let svRange = 0;      // jours ; 0 = toute la sélection
 let svSoiree = 'all';
 
 function svEsc(s){
@@ -1564,7 +1581,7 @@ function svNum(n){
 }
 
 function svFiltered(){
-  let rows = history.slice().filter(h => h && h.perMethod);
+  let rows = history.slice().filter(h => h && h.perMethod && isInArchiveYear(h,svYear));
   if(svRange > 0){
     const limit = Date.now() - svRange * 864e5;
     rows = rows.filter(h => new Date(h.date).getTime() >= limit);
@@ -1662,7 +1679,8 @@ function svOpenNight(h){
   const amount=Number.isFinite(h.totalAmount)?h.totalAmount:METHODS.reduce((sum,m)=>sum+svMethod(h,m.key).amount,0);
   const reduced=Number.isFinite(h.reducedCount)?svNum(h.reducedCount):'Non enregistré';
   document.getElementById('svNightTitle').textContent=h.soireeName||'Soirée';
-  document.getElementById('svNightDate').textContent=svDate(h.date);
+  const year=archiveYear(h.date);
+  document.getElementById('svNightDate').textContent=svDate(h.date)+(year!==null?' · Année '+year:'');
   document.getElementById('svNightBody').innerHTML='<div class="sv-tiles">'+
     svNightTile('Total entrées',svNum(count),svNum(Math.max(0,count-guests))+' payantes')+
     svNightTile('Encaissé',fmtCHF(amount))+
@@ -1849,6 +1867,7 @@ function renderStatsPanel(){
   const paying = rows.reduce((s,h) => s + (h.totalCount - svMethod(h,'invite').count), 0);
   const best = rows.slice().sort((a,b) => b.totalCount - a.totalCount)[0];
 
+  const years=archiveYears(history,todayISO());
   const ranges = [[30,'30 jours'],[90,'3 mois'],[365,'12 mois'],[0,'Tout']];
   const soireeChips = [['all','Toutes'], ...SOIREES.map(s => [s.key, s.name])];
 
@@ -1859,12 +1878,19 @@ function renderStatsPanel(){
     </div>
 
     <div class="sv-filters">
-      <div class="sv-fgroup"><span class="sv-flabel">Période</span>
-        ${ranges.map(([v,l]) => `<button class="sv-chip" data-range="${v}" aria-pressed="${svRange===v}">${l}</button>`).join('')}
+      <div class="sv-fgroup"><label class="sv-flabel" for="svYearSelect">Année</label>
+        <select class="sv-year-select" id="svYearSelect">
+          ${years.map(y=>`<option value="${y}" ${svYear===String(y)?'selected':''}>${y}</option>`).join('')}
+          <option value="all" ${svYear==='all'?'selected':''}>Toutes les années</option>
+        </select>
+      </div>
+      <div class="sv-fgroup"><span class="sv-flabel">Période glissante</span>
+        ${ranges.map(([v,l]) => `<button class="sv-chip" data-range="${v}" aria-pressed="${svYear==='all'&&svRange===v}">${l}</button>`).join('')}
       </div>
       <div class="sv-fgroup"><span class="sv-flabel">Soirée</span>
         ${soireeChips.map(([k,l]) => `<button class="sv-chip" data-soiree="${svEsc(k)}" aria-pressed="${svSoiree===k}">${svEsc(l)}</button>`).join('')}
       </div>
+      <div class="sv-year-note">Le 31 décembre est classé dans l’année suivante (Nouvel An).</div>
     </div>
 
     ${nights === 0 ? `<div class="sv-empty">Pas encore de soirée archivée sur cette sélection.<br>Les statistiques se remplissent quand tu clôtures une soirée avec « Nouvelle soirée ».</div>` : `
@@ -1915,8 +1941,11 @@ function renderStatsPanel(){
 
   renderHistory();
 
+  document.getElementById('svYearSelect')?.addEventListener('change',e=>{
+    svYear=e.target.value;svRange=0;renderStatsPanel();
+  });
   panel.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => {
-    svRange = parseInt(b.dataset.range, 10); renderStatsPanel();
+    svYear='all';svRange = parseInt(b.dataset.range, 10); renderStatsPanel();
   }));
   panel.querySelectorAll('[data-soiree]').forEach(b => b.addEventListener('click', () => {
     svSoiree = b.dataset.soiree; renderStatsPanel();
