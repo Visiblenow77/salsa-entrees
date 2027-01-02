@@ -344,6 +344,14 @@ function exportCSV(sessions){
 }
 $('exportBtn').addEventListener('click',()=>exportCSV([state.session]));
 $('exportHistory').addEventListener('click',()=>exportCSV([...state.history,state.session]));
+// Sauvegarde en lecture seule : inclut les comptages de caisse et les ventes annulées.
+$('barBackup').addEventListener('click',()=>{
+  const backup={format:'syd-bar-backup-v1',savedAt:new Date().toISOString(),catalog:state.catalog,currentSession:state.session,history:state.history};
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='syd-bar-sauvegarde-complete-'+day()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  toast('Sauvegarde complète créée');
+});
 function liveKey(){try{return localStorage.getItem(LIVE_KEY)||'';}catch(e){return '';}}
 function liveURL(){const url=new URL('./live.html',location.href);url.hash='bar='+liveKey();return url.href;}
 function setLiveStatus(s){liveStatus=s;$('liveDot').className='dot '+s;$('liveDot').title={off:'Suivi désactivé',pending:'Envoi en cours',ok:'En direct',error:'En attente de réseau'}[s]||s;}
