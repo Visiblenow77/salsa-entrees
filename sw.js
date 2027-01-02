@@ -1,11 +1,11 @@
-const CACHE = 'syd-entrees-v21-graphique-tablette';
+const CACHE = 'syd-entrees-v22-historique-bar';
 const ASSETS = [
   './',
   './index.html',
   './live.html',
   './bar.html',
   './bar.js',
-  './bar.js?v=20',
+  './bar.js?v=22',
   './bar.webmanifest',
   './live.js',
   './manifest.webmanifest',
