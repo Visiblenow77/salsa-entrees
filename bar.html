@@ -62,6 +62,40 @@ dialog{color:var(--cream);background:var(--surface);border:1px solid var(--line)
 /* Les quatre modes de règlement restent affichés ensemble. */
 .pay-dialog{max-height:calc(100dvh - 20px)}
 @media(max-height:695px){.pay-dialog{padding:14px}.pay-dialog .pay{gap:8px}.pay-dialog .pay button{min-height:70px;padding:10px}.pay-dialog .cart{max-height:30dvh;overflow:auto;margin:6px 0}.pay-dialog .total{padding:8px 0}.pay-dialog .dialog-actions{margin-top:10px}}
+/* Historique détaillé : chaque soirée peut être ouverte sans modifier les données. */
+#historyDialog,#statsDialog{width:min(95vw,960px);max-height:90vh;max-height:90dvh}
+#historyDialog .history-list{max-height:none;overflow:visible}
+#historyDialog header,#statsDialog header{flex-wrap:nowrap}
+.history-item{border:1px solid var(--line);border-radius:12px;background:var(--mid);margin:9px 0;overflow:hidden}
+.history-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;cursor:pointer;list-style:none;min-height:56px}
+.history-heading::-webkit-details-marker{display:none}
+.history-heading:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.history-heading>div:first-child{min-width:0;overflow-wrap:anywhere}
+.history-heading small{display:block;font-size:13px;color:var(--muted);margin-top:4px}
+.history-heading-total{display:flex;align-items:center;gap:12px;flex-shrink:0;color:var(--green);font-size:18px;font-variant-numeric:tabular-nums}
+.history-arrow{color:var(--muted);font-size:20px;line-height:1}
+.history-item[open] .history-arrow{transform:rotate(180deg)}
+.history-content{background:var(--surface);border-top:1px solid var(--line);padding:14px;min-width:0}
+.history-content h3{font-size:16px;margin:16px 0 8px}
+.history-content h3:first-child{margin-top:0}
+.history-methods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.history-method{background:var(--mid);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+.history-method span,.history-method small{display:block;color:var(--muted);font-size:12px}
+.history-method strong{display:block;font-size:19px;margin:5px 0;font-variant-numeric:tabular-nums}
+.history-method:last-child strong{color:var(--muted)}
+.breakdown-legend{margin:0 0 8px;font-size:12px;color:var(--muted)}
+.breakdown-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.breakdown-table{border-collapse:collapse;width:100%;min-width:570px;font-size:14px;font-variant-numeric:tabular-nums}
+.breakdown-table th,.breakdown-table td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:middle}
+.breakdown-table th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:110px}
+.breakdown-table thead,.breakdown-table tfoot{background:var(--mid)}
+.breakdown-table thead th{font-size:12px;color:var(--muted)}
+.breakdown-table tbody th{font-weight:650}
+.breakdown-table tfoot th,.breakdown-table tfoot td{border:0}
+.breakdown-table td:last-child{color:var(--green)}
+.breakdown-qty{display:block;font-weight:750}
+.breakdown-table small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+@media(max-width:540px){#historyDialog,#statsDialog{padding:12px}.history-content{padding:10px}.history-methods{grid-template-columns:repeat(2,minmax(0,1fr))}.history-heading{padding:12px;gap:8px}.history-heading-total{font-size:16px;gap:6px}}
 </style>
 </head>
 <body>
@@ -78,9 +112,9 @@ dialog{color:var(--cream);background:var(--surface);border:1px solid var(--line)
 <dialog id="cashDialog" class="cash-dialog"><header><h2>Contrôle de caisse — Bar</h2><button class="btn close" data-close="cashDialog" aria-label="Fermer">×</button></header><div class="cash-tabs" role="tablist" aria-label="Comptage caisse"><button class="btn" id="cashOpenTab" role="tab" aria-selected="true">Fond de caisse</button><button class="btn" id="cashCloseTab" role="tab" aria-selected="false">Après service</button></div><p class="sub" id="cashHint"></p><div id="cashRows" class="denom-groups"></div><div class="cash-current"><strong id="cashCountLabel">Total compté</strong><strong id="cashCountCurrent" class="amount">0.–</strong></div><div id="cashSummary" class="cash-summary"></div><div class="dialog-actions"><button class="btn" id="saveCash">Enregistrer le comptage</button></div></dialog>
 <dialog id="journalDialog" aria-labelledby="journalTitle"><header><h2 id="journalTitle">Journal du bar</h2><button class="btn close" data-close="journalDialog" aria-label="Fermer">×</button></header><div class="detail-list" id="journal"></div></dialog>
 <dialog id="statsDialog" aria-labelledby="statsTitle"><header><h2 id="statsTitle">Consommations par boisson</h2><button class="btn close" data-close="statsDialog" aria-label="Fermer">×</button></header><div class="detail-list" id="productStats"></div></dialog>
-<dialog id="historyDialog"><header><h2>Historique du bar</h2><button class="btn close" data-close="historyDialog" aria-label="Fermer">×</button></header><div id="historyList" class="history-list"></div><div class="dialog-actions"><button class="btn secondary" id="exportHistory">Tout exporter en CSV</button></div></dialog>
+<dialog id="historyDialog"><header><h2>Historique du bar</h2><button class="btn close" data-close="historyDialog" aria-label="Fermer">×</button></header><p class="sub">Ouvre une soirée pour consulter ses boissons, ses paiements et sa caisse.</p><div id="historyList" class="history-list"></div><div class="dialog-actions"><button class="btn secondary" id="exportHistory">Tout exporter en CSV</button></div></dialog>
 <dialog id="liveDialog"><header><h2>Suivre le bar sur ton téléphone</h2><button class="btn close" data-close="liveDialog" aria-label="Fermer">×</button></header><div id="liveContent"></div></dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="./bar.js?v=20"></script>
+<script src="./bar.js?v=22"></script>
 </body>
 </html>
