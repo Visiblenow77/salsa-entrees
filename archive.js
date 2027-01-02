@@ -79,13 +79,15 @@ function barBackup(o){
 }
 function parseCSV(text){
  text=text.replace(/^\uFEFF/,'');
+ // Les exports SyD utilisent ;. Accepter aussi les séparateurs de Numbers/Excel.
+ const firstLine=text.split(/\r?\n/,1)[0],delimiter=firstLine.includes(';')?';':firstLine.includes('\t')?'\t':',';
  const rows=[];let row=[],field='',inQuotes=false,afterQuote=false;
  function endField(){row.push(field);field='';afterQuote=false;}
  function endRow(){endField();if(row.some(x=>x!==''))rows.push(row);row=[];if(rows.length>MAX_ROWS+1)throw Error('CSV trop volumineux.');}
  for(let i=0;i<text.length;i++){
   const c=text[i];
   if(inQuotes){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else{inQuotes=false;afterQuote=true;}}else field+=c;continue;}
-  if(c===';'){endField();continue;}
+  if(c===delimiter){endField();continue;}
   if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;endRow();continue;}
   if(afterQuote)throw Error('CSV mal formé.');
   if(c==='"'){if(field)throw Error('CSV mal formé.');inQuotes=true;}
@@ -95,16 +97,52 @@ function parseCSV(text){
  if(field||row.length||afterQuote)endRow();
  return rows;
 }
+function csvHeader(v){return plain(v).replace(/\s+/g,' ');}
+function csvColumns(header,required){
+ const normalized=header.map(csvHeader);
+ return Object.fromEntries(required.map(k=>[k,normalized.indexOf(csvHeader(k))]));
+}
+function csvCount(v,label){
+ const s=String(v).trim();
+ if(!/^\d+$/.test(s))throw Error(label+' invalide.');
+ return int(Number(s),label);
+}
+function csvDate(v){
+ const d=String(v).trim();
+ const local=/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(d);
+ return date(local?local[3]+'-'+local[2].padStart(2,'0')+'-'+local[1].padStart(2,'0'):d);
+}
+// L'export des statistiques des entrées comporte une ligne récapitulative par soirée.
+function entryCSV(text){
+ const rows=parseCSV(text),header=rows.shift()||[];
+ const required=['Date','Soiree','Entrees','Cash (nb)','Cash (CHF)','Carte (nb)','Carte (CHF)','TWINT (nb)','TWINT (CHF)','Invites (nb)','Total (CHF)'];
+ const columns=csvColumns(header,required);
+ if(required.some(k=>columns[k]<0))throw Error('Le CSV des entrées est incomplet.');
+ if(rows.length>MAX_SESSIONS)throw Error('Trop de soirées dans le CSV.');
+ const at=(r,k)=>r[columns[k]];
+ const sessions=rows.map(r=>{
+  if(r.length!==header.length)throw Error('Une ligne du CSV des entrées est incomplète.');
+  const per=emptyPer();
+  for(const [k,label] of [['cash','Cash'],['carte','Carte'],['twint','TWINT']]){
+   per[k]={count:csvCount(at(r,label+' (nb)'),'Nombre '+label),cents:csvAmount(at(r,label+' (CHF)'),'Montant '+label)};
+  }
+  per.invite.count=csvCount(at(r,'Invites (nb)'),'Nombre invités');
+  const count=csvCount(at(r,'Entrees'),'Nombre entrées'),cents=csvAmount(at(r,'Total (CHF)'),'Total entrées');
+  // Les anciens exports peuvent avoir une répartition incomplète : conserver les totaux d'origine.
+  return {date:csvDate(at(r,'Date')),name:name(at(r,'Soiree')),count,cents,per,reduced:null,cash:null,hours:[]};
+ });
+ return {type:'entry',source:'CSV entrées',sessions,currentExcluded:true};
+}
 function barCSV(text){
  const rows=parseCSV(text),header=rows.shift()||[];
  const required=['Date soirée','Soirée','N° vente','Produit','Quantité','Total ligne (CHF)','Paiement','Statut'];
- const columns=Object.fromEntries(required.map(k=>[k,header.indexOf(k)]));
+ const columns=csvColumns(header,required);
  if(required.some(k=>columns[k]<0))throw Error('Ce fichier CSV n’est pas un export détaillé du bar SyD.');
  const at=(r,k)=>r[columns[k]];
  const sessions=new Map(),seen=new Set();
  for(const r of rows){
   if(r.length!==header.length)throw Error('Une ligne du CSV est incomplète.');
-  const d=date(at(r,'Date soirée')),label=name(at(r,'Soirée')),key=JSON.stringify([d,label]);
+  const d=csvDate(at(r,'Date soirée')),label=name(at(r,'Soirée')),key=JSON.stringify([d,label]);
   let record=sessions.get(key);
   if(!record){record={s:barSession(d,label),products:new Map()};sessions.set(key,record);if(sessions.size>MAX_SESSIONS)throw Error('Trop de soirées dans le CSV.');}
   const status=plain(at(r,'Statut'));if(status==='annulee')continue;
@@ -126,7 +164,10 @@ function parseImport(text){
   if(o?.format==='syd-bar-backup-v1')return barBackup(o);
   throw Error('Format de sauvegarde SyD non reconnu.');
  }
- return barCSV(text);
+ const first=parseCSV(text)[0]||[],headers=first.map(csvHeader);
+ if(headers.includes('date')&&headers.includes('entrees')&&headers.includes('total (chf)'))return entryCSV(text);
+ if(headers.includes('date soiree')&&headers.includes('produit')&&headers.includes('paiement'))return barCSV(text);
+ throw Error('Format CSV non reconnu. Choisis un export des statistiques des entrées ou un export détaillé du bar SyD.');
 }
 function filtered(source,y){return (source?.sessions||[]).filter(s=>y==='all'||year(s.date)===Number(y)).sort((a,b)=>b.date.localeCompare(a.date));}
 function sum(rows){return rows.reduce((a,s)=>({count:a.count+s.count,cents:a.cents+s.cents}),{count:0,cents:0});}
@@ -238,7 +279,7 @@ function render(){
  $('archiveTotals').innerHTML=archiveModel.entry||archiveModel.bar?'<div class="hero-label">Total des fichiers importés</div><div class="hero-total">'+chf(es.cents+bs.cents)+'</div><div class="summary">'+metric('Entrées',archiveModel.entry?chf(es.cents):'—',archiveModel.entry?n(es.count)+' entrées · '+e.length+' soirées':'Non importé')+metric('Bar',archiveModel.bar?chf(bs.cents):'—',archiveModel.bar?n(bs.count)+' consommations · '+b.length+' soirées':'Non importé')+'</div><p class="note">Les fichiers peuvent couvrir des périodes différentes. Les montants du direct ne sont pas ajoutés.</p>':'<div class="empty">Importe la sauvegarde JSON des entrées et le CSV ou JSON du bar.</div>';
  function section(type,source,rows,label){
   if(!source)return '<section class="card"><h2>'+label+'</h2><p class="note">Aucun fichier importé.</p></section>';
-  const warning=source.currentExcluded?'Soirées archivées uniquement.':'Le CSV peut inclure une soirée en cours et regroupe les lignes par date et nom.';
+  const warning=source.source==='CSV entrées'?'Soirées archivées uniquement. Le CSV contient les totaux, pas les heures ni le comptage de caisse. Pour le détail complet, importe le JSON.':source.currentExcluded?'Soirées archivées uniquement.':'Le CSV peut inclure une soirée en cours et regroupe les lignes par date et nom.';
   return '<section class="card"><div class="section-head"><h2>'+label+'</h2><span class="muted">'+rows.length+' soirée(s)</span></div><p class="note">'+esc(source.source)+' · importé le '+esc(new Date(source.loadedAt).toLocaleDateString('fr-CH'))+'. '+warning+'</p>'+
     (rows.map(s=>sessionCard(s,type)).join('')||'<p class="note">Aucune soirée pour cette sélection.</p>')+'</section>';
  }
@@ -280,7 +321,8 @@ $('archiveImport').addEventListener('change',async e=>{
   const old=archiveModel[parsed.type];
   if(old){
     const label=parsed.type==='entry'?'entrées':'bar';
-    if(!confirm('Remplacer l’import '+label+' sur ce téléphone ? '+old.sessions.length+' soirée(s) existante(s), '+parsed.sessions.length+' dans le nouveau fichier. Les données des tablettes restent intactes.')){status('Import annulé.');return;}
+    const lessDetail=old.source.startsWith('JSON')&&parsed.source.startsWith('CSV')?' Attention : le CSV ne contient pas tous les détails du JSON.':'';
+    if(!confirm('Remplacer l’import '+label+' sur ce téléphone ? '+old.sessions.length+' soirée(s) existante(s), '+parsed.sessions.length+' dans le nouveau fichier. Les données des tablettes restent intactes.'+lessDetail)){status('Import annulé.');return;}
   }
   const next={...archiveModel,[parsed.type]:{source:parsed.source,sessions:parsed.sessions,currentExcluded:parsed.currentExcluded,loadedAt:Date.now()}};
   const rec=await seal(next,archiveKey,vaultRecord.salt);
