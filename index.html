@@ -696,6 +696,35 @@
     padding: 30px 10px; border: 1px dashed var(--border); border-radius: 14px;
   }
 
+  /* Fiche de soirée archivée, accessible depuis le graphique et l'historique. */
+  .sv-bar{cursor:pointer;touch-action:manipulation}
+  .sv-bar:hover,.sv-bar:focus-visible{stroke:var(--cream);stroke-width:2.5;outline:none}
+  .h-detail-btn{background:none;border:0;padding:0;color:var(--cream);font:inherit;text-align:left;cursor:pointer;min-height:36px;max-width:100%;overflow-wrap:anywhere}
+  .h-detail-btn:hover,.h-detail-btn:focus-visible{text-decoration:underline;text-underline-offset:3px;color:var(--domingo)}
+  .sv-night-dialog{color:var(--cream);background:var(--surface-2);border:1px solid var(--border);border-radius:18px;width:min(94vw,720px);max-height:90vh;max-height:90dvh;padding:0;overflow:auto}
+  .sv-night-dialog::backdrop{background:rgba(10,5,10,.78)}
+  .sv-night-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface-2);padding:16px 18px;border-bottom:1px solid var(--border)}
+  .sv-night-head h2{font-family:'Fraunces',serif;font-size:22px;line-height:1.2;margin:0;overflow-wrap:anywhere}
+  .sv-night-head .sv-night-date{font-size:13px;color:var(--muted);margin-top:4px}
+  .sv-night-head .fond-close-btn{flex-shrink:0;min-width:44px;min-height:44px}
+  .sv-night-body{padding:16px 18px 20px}
+  .sv-night-body .sv-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0 0 16px}
+  .sv-night-body .sv-tile{padding:11px 12px}
+  .sv-night-body .sv-tile .v{overflow-wrap:anywhere;font-size:clamp(19px,4vw,26px)}
+  .sv-night-body .sv-h{margin:14px 0 8px;font-size:16px}
+  .sv-night-body .night-cash{background:var(--surface);padding:8px 12px;border:1px solid var(--border);border-radius:12px}
+  .night-cash-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px}
+  .night-cash-row:last-child{border-bottom:0}
+  .night-cash-row strong{text-align:right;font-variant-numeric:tabular-nums}
+  .night-cash-row .good{color:var(--good)}
+  .night-cash-row .bad{color:#ff9cac}
+  .night-note{color:var(--muted);font-size:12px;line-height:1.5;margin:9px 0 0}
+  .night-journal{margin-top:16px;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface)}
+  .night-journal summary{cursor:pointer;font-weight:650;min-height:32px}
+  .night-journal .sv-scroll{max-height:230px}
+  .night-journal .sv-table td,.night-journal .sv-table th{text-align:left}
+  .night-journal .sv-table td:last-child,.night-journal .sv-table th:last-child{text-align:right}
+  @media(max-width:520px){.sv-night-head{padding:12px}.sv-night-head h2{font-size:19px}.sv-night-body{padding:12px}.sv-night-body .sv-table td,.sv-night-body .sv-table th{padding:7px 4px}}
   /* Tablettes paysage : le journal et le graphique se partagent la
      hauteur réellement disponible, y compris avec la barre système. */
   @media (min-width: 760px) and (orientation: landscape){
@@ -799,6 +828,13 @@
   <div class="fond-overlay" id="statsOverlay">
     <div class="stats-panel" id="statsPanel"></div>
   </div>
+  <dialog class="sv-night-dialog" id="svNightDialog" aria-labelledby="svNightTitle">
+    <div class="sv-night-head">
+      <div><h2 id="svNightTitle">Détail de la soirée</h2><div class="sv-night-date" id="svNightDate"></div></div>
+      <button type="button" class="fond-close-btn" id="svNightClose" aria-label="Fermer le détail" autofocus>✕</button>
+    </div>
+    <div class="sv-night-body" id="svNightBody"></div>
+  </dialog>
 
   <div class="main-grid">
     <div class="col">
@@ -1146,21 +1182,22 @@ function renderHistory(){
     return;
   }
   const hide = false;          // le panneau Stats n'est pas exposé à la porte
-  const rows = history.slice().reverse().map(h=>{
+  const rows = history.map((h,index)=>{
     const dateLabel = new Date(h.date).toLocaleDateString('fr-CH', {day:'2-digit', month:'2-digit', year:'numeric'});
     const hid = h.id || `${h.date}-${h.soiree}`;
     return `<div class="history-item">
       <div class="h-top">
-        <span class="h-name">${h.soireeName || 'Soirée'}</span>
+        <button type="button" class="h-name h-detail-btn" data-history-detail="${index}" aria-haspopup="dialog">${svEsc(h.soireeName || 'Soirée')}</button>
         <span class="h-top-right">
           <span>${hide ? '•••••' : fmtCHF(h.totalAmount)}</span>
-          <button class="h-delete" data-hid="${hid}" title="Supprimer" aria-label="Supprimer cette soirée">✕</button>
+          <button class="h-delete" data-hid="${svEsc(hid)}" title="Supprimer" aria-label="Supprimer cette soirée">✕</button>
         </span>
       </div>
-      <div class="h-sub">${dateLabel} · ${h.totalCount} entrée${h.totalCount>1?'s':''}${hide ? '' : ` · Cash ${fmtCHF(h.perMethod.cash.amount)} · Carte ${fmtCHF(h.perMethod.carte.amount)} · TWINT ${fmtCHF(h.perMethod.twint.amount)} · Invité ${h.perMethod.invite.count}×`}</div>
+      <div class="h-sub">${dateLabel} · ${h.totalCount} entrée${h.totalCount>1?'s':''}${hide ? '' : ` · Cash ${fmtCHF(svMethod(h,'cash').amount)} · Carte ${fmtCHF(svMethod(h,'carte').amount)} · TWINT ${fmtCHF(svMethod(h,'twint').amount)} · Invité ${svMethod(h,'invite').count}×`}</div>
     </div>`;
-  }).join('');
+  }).reverse().join('');
   box.innerHTML = rows;
+  box.querySelectorAll('[data-history-detail]').forEach(btn=>btn.addEventListener('click',()=>svOpenNight(history[Number(btn.dataset.historyDetail)])));
   box.querySelectorAll('.h-delete').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const hid = btn.dataset.hid;
@@ -1532,6 +1569,53 @@ function svMethod(h, key){
   return { count: (m && m.count) || 0, amount: (m && m.amount) || 0 };
 }
 
+// Fiche en lecture seule : les données restent dans l'historique sur la tablette.
+function svNightMoney(value){return Number.isFinite(value)?fmtCHF(value):'Non enregistré';}
+function svNightTile(label,value,sub=''){
+  return `<div class="sv-tile"><div class="k">${svEsc(label)}</div><div class="v">${svEsc(value)}</div>${sub?'<div class="s">'+svEsc(sub)+'</div>':''}</div>`;
+}
+function svNightCash(h){
+  const opening=Number.isFinite(h.fondTotal)?h.fondTotal:null;
+  const cash=Number.isFinite(h.cashSales)?h.cashSales:(Number.isFinite(h.perMethod?.cash?.amount)?h.perMethod.cash.amount:null);
+  const expected=opening===null||cash===null?null:Math.round((opening+cash)*100)/100;
+  const counted=Number.isFinite(h.caisseTotal)?h.caisseTotal:null;
+  // Les anciennes archives enregistrent 0 même lorsque le comptage n'a pas été fait.
+  const unconfirmed=counted===0;
+  const gap=Number.isFinite(h.ecart)?h.ecart:(expected!==null&&counted!==null?Math.round((counted-expected)*100)/100:null);
+  const row=(label,value,cls='')=>`<div class="night-cash-row"><span>${svEsc(label)}</span><strong class="${cls}">${svEsc(value)}</strong></div>`;
+  return '<div class="night-cash">'+row('Fond de caisse',svNightMoney(opening))+row('Paiements cash',svNightMoney(cash))+row('Total attendu',svNightMoney(expected))+row('Caisse comptée',counted===null?'Non enregistré':svNightMoney(counted)+(unconfirmed?' (non confirmé)':''))+
+    row('Écart'+(unconfirmed?' enregistré':''),gap===null?'Non enregistré':(gap>0?'+':'')+fmtCHF(gap),unconfirmed||gap===null?'':gap===0?'good':'bad')+'</div>'+
+    (unconfirmed?'<p class="night-note">Pour cette archive, un montant à zéro ne permet pas de savoir si la caisse a réellement été comptée.</p>':'');
+}
+function svNightJournal(h){
+  if(!Array.isArray(h.entries)||!h.entries.length)return '<p class="night-note">Le journal individuel n’est pas disponible pour cette archive.</p>';
+  const rows=h.entries.slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
+  const time=ts=>Number.isFinite(ts)&&Number.isFinite(new Date(ts).getTime())?new Date(ts).toLocaleTimeString('fr-CH',{hour:'2-digit',minute:'2-digit'}):'—';
+  return '<details class="night-journal"><summary>Journal des entrées ('+rows.length+')</summary><div class="sv-scroll"><table class="sv-table"><thead><tr><th>Heure</th><th>Paiement</th><th>Montant</th></tr></thead><tbody>'+
+    rows.map(e=>'<tr><td>'+svEsc(time(e.ts))+'</td><td>'+svEsc(METHODS.find(m=>m.key===e.m)?.label||e.m||'—')+'</td><td>'+svEsc(svNightMoney(e.a))+'</td></tr>').join('')+'</tbody></table></div></details>';
+}
+function svOpenNight(h){
+  if(!h)return;
+  const guests=svMethod(h,'invite').count;
+  const count=Number.isFinite(h.totalCount)?h.totalCount:METHODS.reduce((sum,m)=>sum+svMethod(h,m.key).count,0);
+  const amount=Number.isFinite(h.totalAmount)?h.totalAmount:METHODS.reduce((sum,m)=>sum+svMethod(h,m.key).amount,0);
+  const reduced=Number.isFinite(h.reducedCount)?svNum(h.reducedCount):'Non enregistré';
+  document.getElementById('svNightTitle').textContent=h.soireeName||'Soirée';
+  document.getElementById('svNightDate').textContent=svDate(h.date);
+  document.getElementById('svNightBody').innerHTML='<div class="sv-tiles">'+
+    svNightTile('Total entrées',svNum(count),svNum(Math.max(0,count-guests))+' payantes')+
+    svNightTile('Encaissé',fmtCHF(amount))+
+    svNightTile('Invités / gratuits',svNum(guests))+
+    svNightTile('Tarifs réduits',reduced)+'</div>'+
+    '<h3 class="sv-h">Répartition des paiements</h3><table class="sv-table"><thead><tr><th>Paiement</th><th>Entrées</th><th>Encaissé</th></tr></thead><tbody>'+
+    ['twint','carte','cash','invite'].map(k=>{const d=svMethod(h,k);const m=METHODS.find(x=>x.key===k);return '<tr><td><span class="sv-dot" style="background:'+SV_COLORS[k]+'"></span>'+svEsc(m.label)+'</td><td>'+svNum(d.count)+'</td><td>'+fmtCHF(d.amount)+'</td></tr>';}).join('')+
+    '<tr><td><strong>Total</strong></td><td><strong>'+svNum(count)+'</strong></td><td><strong>'+fmtCHF(amount)+'</strong></td></tr></tbody></table>'+
+    '<h3 class="sv-h">Contrôle de caisse</h3>'+svNightCash(h)+svNightJournal(h);
+  const dialog=document.getElementById('svNightDialog');
+  if(!dialog.open)dialog.showModal();
+}
+document.getElementById('svNightClose').addEventListener('click',()=>document.getElementById('svNightDialog').close());
+
 /* --- Barres verticales : entrées par soirée dans le temps --- */
 function svBarChart(rows){
   if(rows.length === 0) return '<div class="sv-empty">Aucune soirée sur cette période.</div>';
@@ -1560,8 +1644,8 @@ function svBarChart(rows){
     return `<rect class="sv-bar" x="${x.toFixed(1)}" y="${y(r.totalCount).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}"
         rx="4" fill="${SV_BAR}"
         data-i="${i}" data-cx="${(x + bw/2).toFixed(1)}" data-cy="${y(r.totalCount).toFixed(1)}"
-        tabindex="0" role="img"
-        aria-label="${svEsc(r.soireeName || 'Soirée')} du ${svDate(r.date)} : ${r.totalCount} entrées, ${fmtCHF(r.totalAmount)}"></rect>${label}`;
+        tabindex="0" role="button" aria-haspopup="dialog"
+        aria-label="Voir le détail : ${svEsc(r.soireeName || 'Soirée')} du ${svDate(r.date)} : ${r.totalCount} entrées, ${fmtCHF(r.totalAmount)}"></rect>${label}`;
   }).join('');
 
   const avgLine = rows.length > 1
@@ -1724,7 +1808,7 @@ function renderStatsPanel(){
 
     <div class="sv-section">
       <h3 class="sv-h">Entrées par soirée</h3>
-      <div class="sv-sub">Chronologique${best ? ` · record : ${svEsc(best.soireeName||'soirée')} du ${svDate(best.date)}, ${best.totalCount} entrées` : ''}</div>
+      <div class="sv-sub">Touche une barre pour voir le détail de la soirée · Chronologique${best ? ` · record : ${svEsc(best.soireeName||'soirée')} du ${svDate(best.date)}, ${best.totalCount} entrées` : ''}</div>
       ${svBarChart(rows)}
     </div>
 
@@ -1748,7 +1832,7 @@ function renderStatsPanel(){
 
     <div class="sv-section">
       <h3 class="sv-h">Historique</h3>
-      <div class="sv-sub">Toutes les soirées archivées. La croix supprime définitivement une soirée.</div>
+      <div class="sv-sub">Touche le nom pour voir le détail. La croix supprime définitivement une soirée.</div>
       <div class="history-list sv-scroll" id="historyList"></div>
     </div>
 
@@ -1774,7 +1858,7 @@ function renderStatsPanel(){
   if(exp) exp.addEventListener('click', svExportCSV);
   document.getElementById('svBackupBtn')?.addEventListener('click', svBackupJSON);
 
-  // Infobulle (souris + tactile + clavier)
+  // Infobulle au survol ; clic ou clavier pour ouvrir la fiche complète.
   const box = document.getElementById('svChartBox');
   const tip = document.getElementById('svTip');
   if(box && tip){
@@ -1796,9 +1880,10 @@ function renderStatsPanel(){
       el.addEventListener('focus', () => show(el));
       el.addEventListener('mouseleave', hide);
       el.addEventListener('blur', hide);
-      el.addEventListener('touchstart', e => { show(el); }, {passive:true});
+      const open=()=>{hide();svOpenNight(rows[Number(el.dataset.i)]);};
+      el.addEventListener('click',open);
+      el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
     });
-    box.addEventListener('touchend', () => setTimeout(hide, 2200), {passive:true});
   }
 }
 
