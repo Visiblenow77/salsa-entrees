@@ -1,4 +1,4 @@
-const CACHE = 'syd-entrees-v22-historique-bar';
+const CACHE = 'syd-entrees-v23-historique-soirees';
 const ASSETS = [
   './',
   './index.html',
